@@ -1,4 +1,4 @@
-// TSShourtracker backend: Google Apps Script bound to a Google Sheet. Code.gs v54.
+// TSShourtracker backend: Google Apps Script bound to a Google Sheet. Code.gs v55.
 // Deploy > New deployment > Web app, Execute as: Me, Access: Anyone. Paste the /exec URL into index.html (API const).
 const TZ='America/New_York';
 // Clock in/out mail always goes here. EMP to/cc must not send anywhere else.
@@ -107,8 +107,8 @@ function setAway(p,e){if(!e||e.manager!==true)return {error:'Not authorized'};co
 function summary(code){const e=EMP[code],rs=rows(code),weeks={},admin=e.admin===true,away=awayMap_(),pd=perDiemWeeks_(rs.map(function(r){return {code:code,job:r.job,inT:r.inT,outT:r.outT,hours:r.hours,breaks:r.breaks};}),away);
  rs.filter(r=>r.outT).forEach(r=>{const k=weekKey(r.inT);(weeks[k]=weeks[k]||{week:k,hours:0,shifts:[]});weeks[k].hours+=Number(r.hours);weeks[k].shifts.push({row:r.row,job:r.job,in:fmt(r.inT),out:fmt(r.outT),inIso:String(r.inT),outIso:String(r.outT),hours:+Number(r.hours).toFixed(2),breakMin:r.breakMin||breakMin_(r.breaks,r.outT),manual:!!r.note,manualReason:r.manualReason,note:r.note,originalIn:origInLabel_(r.origIn),originalOut:origInLabel_(r.origOut)});});
  Object.keys(pd).forEach(function(id){const wk=id.split('|')[1];if(wk&&!weeks[wk])weeks[wk]={week:wk,hours:0,shifts:[]};});
- const list=Object.values(weeks).sort((a,b)=>a.week<b.week?1:-1).map(w=>{const diem=perDiemOf_(pd,code,w.week);if(admin){const h=+Number(w.hours).toFixed(2);return {...w,hours:h,regular:h,overtime:0,pay:0,perDiemDays:diem.days,perDiem:diem.amount};}const p=weekPay_(w.hours,e.rate,otEligible_(e));
-  return {...w,hours:+w.hours.toFixed(2),regular:p.regular,overtime:p.overtime,pay:p.pay,perDiemDays:diem.days,perDiem:diem.amount};});
+ const showDiem=e.manager===true,list=Object.values(weeks).sort((a,b)=>a.week<b.week?1:-1).map(w=>{const diem=perDiemOf_(pd,code,w.week);if(admin){const h=+Number(w.hours).toFixed(2);const row={...w,hours:h,regular:h,overtime:0,pay:0};if(showDiem){row.perDiemDays=diem.days;row.perDiem=diem.amount;}return row;}const p=weekPay_(w.hours,e.rate,otEligible_(e));
+  const row={...w,hours:+w.hours.toFixed(2),regular:p.regular,overtime:p.overtime,pay:p.pay};if(showDiem){row.perDiemDays=diem.days;row.perDiem=diem.amount;}return row;});
  const open=rs.find(r=>!r.outT),ob=open?openBreak_(open.breaks):null;const o={name:e.name,rate:admin?null:e.rate,admin:admin,otEligible:admin?false:otEligible_(e),jobs:jobsList(),addrs:addrMap(),away:away,folders:folderMap(),open:open?{job:open.job,in:fmt(open.inT),inIso:String(open.inT),onBreak:!!ob,breakStart:ob?ob.s:'',breakMin:breakMin_(open.breaks,new Date()),breaks:open.breaks||[]}:null,weeks:list,manager:!!e.manager,master:e.master===true,plan:PLAN};
  if(e.mileage){o.mileage=true;try{o.weekMileage=mileageGet(code);}catch(x){o.weekMileage={ok:false,week:weekKey(new Date()),start:null,end:null,total:null};}}
  return o;}
@@ -570,10 +570,34 @@ function qbCreate(p,e){if(!e||e.manager!==true)return {error:'Not authorized'};c
   if(num)body.DocNumber=num;if(!inv)body.TxnStatus='Pending';
   const r=qbApi_('post','/'+ent.toLowerCase(),body)[ent];
   return {ok:true,type:d.type,id:r.Id,number:r.DocNumber,total:r.TotalAmt,customer:(r.CustomerRef||{}).name||d.customer,url:'https://qbo.intuit.com/app/'+(inv?'invoice':'estimate')+'?txnId='+r.Id};}catch(x){return {error:x.message};}finally{lock.releaseLock();}}
+function mileageRows_(code){const s=SpreadsheetApp.getActive().getSheetByName('Mileage');if(!s||s.getLastRow()<2)return [];
+ const v=s.getRange(2,1,s.getLastRow()-1,6).getValues(),out=[];
+ v.forEach(function(r){if(pin_(r[0])!==code)return;const week=weekCell_(r[2]);if(!week)return;
+  const start=r[3]===''||r[3]==null?null:Number(r[3]),end=r[4]===''||r[4]==null?null:Number(r[4]);
+  let total=r[5]===''||r[5]==null?null:Number(r[5]);if(total==null&&isFinite(start)&&isFinite(end))total=Math.round((end-start)*10)/10;
+  out.push({week:week,start:isFinite(start)?start:null,end:isFinite(end)?end:null,total:isFinite(total)?total:null});});
+ return out;}
+function receiptDay_(r){const day=String(r.date||'').match(/^\d{4}-\d{2}-\d{2}/);if(day)return day[0];const up=sheetWhen_(r.time);return up?Utilities.formatDate(up,TZ,'yyyy-MM-dd'):'';}
+function jobsByDay_(punches){const by={};(punches||[]).forEach(function(r){if(!r.job)return;punchCoverDays_(r).forEach(function(day){(by[day]=by[day]||{})[r.job]=1;});});return by;}
+// Own receipts only. p.code is the logged-in EMP entry; no other employee id is accepted.
+function myReceipts_(e,p){if(!e)return {error:'Invalid code'};const code=pin_(p.code);if(!EMP[code]||EMP[code]!==e)return {error:'Invalid code'};
+ const mine=expensesAll_().filter(function(r){return r.code===code;}),miles=e.mileage?mileageRows_(code):[],punches=rows(code),byDay=jobsByDay_(punches),thisW=weekKey(new Date());
+ const weeks={};weeks[thisW]=1;mine.forEach(function(r){const day=receiptDay_(r),up=day?sheetWhen_(day):sheetWhen_(r.time);if(up)weeks[weekKey(up)]=1;});miles.forEach(function(m){if(m.week)weeks[m.week]=1;});
+ const list=Object.keys(weeks).sort().reverse(),sel=list.indexOf(String(p.week||''))>=0?String(p.week):thisW;
+ const t0=Date.now();let nThumb=0;
+ const receipts=mine.filter(function(r){return receiptInWeek_(r,sel);}).map(function(r){const day=receiptDay_(r),jobs=day&&byDay[day]?Object.keys(byDay[day]):[];
+  let thumb='';if(nThumb<16&&Date.now()-t0<7000){try{const id=driveFileId_(r.url);if(id){thumb=thumbData_(DriveApp.getFileById(id));if(thumb)nThumb++;}}catch(err){}}
+  const amount=Number(String(r.total==null?'':r.total).replace(/[$,\s]/g,''));
+  return {time:r.time,date:r.date||day,vendor:r.vendor,category:r.category,amount:isFinite(amount)?+amount.toFixed(2):null,note:r.note,url:r.url,thumb:thumb,job:jobs.join(', ')};});
+ receipts.sort(function(a,b){return String(a.time)<String(b.time)?1:String(a.time)>String(b.time)?-1:0;});
+ const total=receipts.reduce(function(a,r){return a+(r.amount==null?0:r.amount);},0);
+ const hit=miles.filter(function(m){return m.week===sel;})[0]||null;
+ return {ok:true,week:sel,thisWeek:thisW,weeks:list,receipts:receipts,total:+total.toFixed(2),mileage:e.mileage?(hit||{week:sel,start:null,end:null,total:null}):null};}
 function out(o){return ContentService.createTextOutput(JSON.stringify(o)).setMimeType(ContentService.MimeType.JSON);}
 function doPost(ev){try{migratePins20261125();}catch(err){return out({error:'PIN update did not finish. Try again.'});}let lock=null;try{
  const p=JSON.parse(ev.postData.contents),e=EMP[p.code];if(!e)return out({error:'Invalid code'});
  if(p.action==='dash'||p.action==='dashperson')return out(masterDash_(e,p));// master dashboard: read-only, server-side master check
+ if(p.action==='myreceipts')return out(myReceipts_(e,p));// own receipts only; not used by clock in/out
  if(e.master===true&&(p.action==='punch'||p.action==='manualIn'||p.action==='adjustStart'||p.action==='adjustPunch'||p.action==='break'))return out({error:'This login does not clock in.'});
  if(p.action==='qbstatus')return out(qbStatus(e));// QuickBooks: all manager-only (checked inside)
  if(p.action==='qbconnect')return out(qbConnect(e));
