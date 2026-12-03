@@ -1,4 +1,4 @@
-// TSShourtracker backend: Google Apps Script bound to a Google Sheet. Code.gs v55.
+// TSShourtracker backend: Google Apps Script bound to a Google Sheet. Code.gs v56.
 // Deploy > New deployment > Web app, Execute as: Me, Access: Anyone. Paste the /exec URL into index.html (API const).
 const TZ='America/New_York';
 // Clock in/out mail always goes here. EMP to/cc must not send anywhere else.
@@ -144,6 +144,9 @@ function driveRoot_(){try{const id=String(PropertiesService.getScriptProperties(
 function driveHome_(){return driveRoot_()||sheetParent();}
 // Editor grant for the business account. getEditors() first so a repeat open does not call addEditor again.
 function shareDriveEditor_(item){try{const want=DRIVE_SHARE.toLowerCase();const owner=item.getOwner&&item.getOwner();if(owner&&String(owner.getEmail()||'').toLowerCase()===want)return;const eds=item.getEditors();for(let i=0;i<eds.length;i++)if(String(eds[i].getEmail()||'').toLowerCase()===want)return;item.addEditor(DRIVE_SHARE);}catch(e){}}
+function lockDriveFile_(file){if(!file)return;try{file.setSharing(DriveApp.Access.PRIVATE,DriveApp.Permission.NONE);}catch(e){}
+ try{const eds=file.getEditors?file.getEditors():[];for(let i=0;i<eds.length;i++){try{file.removeEditor(eds[i]);}catch(e2){}}}catch(e){}
+ try{const vs=file.getViewers?file.getViewers():[];for(let i=0;i<vs.length;i++){try{file.removeViewer(vs[i]);}catch(e2){}}}catch(e){}}
 function mastersSheet(){const ss=SpreadsheetApp.getActive();let m=ss.getSheetByName('Masters');if(!m){m=ss.insertSheet('Masters');m.appendRow(['job','folder_id','folder_name']);}return m;}
 // One master folder per job. New folders go under DRIVE_ROOT_ID when that property is set, otherwise next to the Sheet.
 function masterFolder(job){const m=mastersSheet(),v=m.getDataRange().getValues();
@@ -224,13 +227,19 @@ function scanReceipt(p,e){if(PLAN!=='paid')return {error:'Receipt scanning is pa
  if(!p.data||String(p.data).length>8e6)return {error:'Photo missing or too large. Retake it.'};
  try{const txt=gemini(key,{systemInstruction:{parts:[{text:RECEIPT_PROMPT}]},contents:[{role:'user',parts:[{inlineData:{mimeType:'image/jpeg',data:String(p.data)}},{text:'Read this receipt.'}]}],generationConfig:{temperature:0,maxOutputTokens:600,responseMimeType:'application/json',responseSchema:RECEIPT_SCHEMA,thinkingConfig:{thinkingLevel:'low'}}});
   const r=parseReceipt_(txt);if(!r.readable)return {ok:true,readable:false,vendor:'',date:'',total:null,category:'Other'};return {ok:true,readable:true,vendor:r.vendor,date:r.date,total:r.total,category:r.category};}catch(x){return {error:x.message};}}
-function receipt(p,e){const ss=SpreadsheetApp.getActive(),n=cleanName(p.note).slice(0,60),t=new Date();if(!p.data)return {error:'Photo data missing'};
- const exp=sub(driveHome_(),'Expenses'),who=sub(exp,e.name);shareDriveEditor_(exp);shareDriveEditor_(who);
- const f=who.createFile(Utilities.newBlob(Utilities.base64Decode(p.data),'image/jpeg',e.name+' '+Utilities.formatDate(t,TZ,'yyyy-MM-dd HH-mm-ss')+' ET'+(n?' - '+n:'')+'.jpg'));shareDriveEditor_(f);
- const H=['timestamp','code','name','note','file url','Vendor','Date','Total','Category'];let x=ss.getSheetByName('Expenses');if(!x){x=ss.insertSheet('Expenses');x.appendRow(H);}else if(String(x.getRange(1,6).getValue())!=='Vendor')x.getRange(1,6,1,4).setValues([H.slice(5)]);
+function expenseSheet_(){const ss=SpreadsheetApp.getActive();let x=ss.getSheetByName('Expenses');
+ const H=['timestamp','code','name','note','file url','Vendor','Date','Total','Category','job','edited_by','edited_at'];
+ if(!x){x=ss.insertSheet('Expenses');x.appendRow(H);return x;}
+ if(String(x.getRange(1,6).getValue())!=='Vendor')x.getRange(1,6,1,4).setValues([H.slice(5,9)]);
+ if(String(x.getRange(1,10).getValue())!=='job')x.getRange(1,10,1,3).setValues([H.slice(9)]);
+ return x;}
+function receipt(p,e){const n=cleanName(p.note).slice(0,60),t=new Date();if(!p.data)return {error:'Photo data missing'};
+ const exp=sub(driveHome_(),'Expenses'),who=sub(exp,e.name);
+ const f=who.createFile(Utilities.newBlob(Utilities.base64Decode(p.data),'image/jpeg',e.name+' '+Utilities.formatDate(t,TZ,'yyyy-MM-dd HH-mm-ss')+' ET'+(n?' - '+n:'')+'.jpg'));lockDriveFile_(f);
+ const x=expenseSheet_();
  const d=PLAN==='paid'?normReceipt_({vendor:p.vendor,date:p.date,total:p.total,category:p.category}):{vendor:'',date:'',total:null,category:''};// free plan: scan fields are never stored
- x.appendRow([Utilities.formatDate(t,TZ,'yyyy-MM-dd HH:mm:ss'),pinW_(p.code),e.name,n,f.getUrl(),d.vendor,'',d.total===null?'':d.total,d.category]);
- const lr=x.getLastRow();x.getRange(lr,7).setNumberFormat('@').setValue(d.date);return {ok:true,url:f.getUrl(),vendor:d.vendor,date:d.date,total:d.total,category:d.category};}
+ x.appendRow([Utilities.formatDate(t,TZ,'yyyy-MM-dd HH:mm:ss'),pinW_(p.code),e.name,n,f.getUrl(),d.vendor,'',d.total===null?'':d.total,d.category,'','','']);
+ const lr=x.getLastRow();x.getRange(lr,7).setNumberFormat('@').setValue(d.date);return {ok:true,row:lr,vendor:d.vendor,date:d.date,total:d.total,category:d.category};}
 // ===== Mileage (Taylor and William only, mileage:true). One row per employee per Sun–Sat week on the Mileage tab. =====
 // Keep miles_() rules in sync with miNum() in index.html: digits, optional single tenth, 0..9999999, commas ignored.
 function miles_(v){if(v===null||v===undefined)return {empty:true};const t=String(v).trim().replace(/,/g,'');if(!t)return {empty:true};if(!/^\d+(\.\d)?$/.test(t))return {bad:true};const n=Number(t);if(!isFinite(n)||n>9999999)return {bad:true};return {n:n};}
@@ -256,7 +265,7 @@ function punchesAll_(){const t=SpreadsheetApp.getActive().getSheetByName('Punche
  return t.getDataRange().getValues().slice(1).map((r,i)=>{const flag=String(r[9]||'').trim().toLowerCase(),why=String(r[10]||'').trim(),outFlag=String(r[12]||'').trim().toLowerCase();return {row:i+2,note:String(r[8]||''),manualFlag:flag==='yes'||flag==='y'||flag==='1'||flag==='true',manualReason:why,submitted:r[11]||'',manualOut:outFlag==='yes'||outFlag==='y'||outFlag==='1'||outFlag==='true',originalIn:origInLabel_(r[13]),originalOut:origInLabel_(r[14]),breaks:parseBreaks_(r[15]),breakMin:Number(r[16]||0),code:pin_(r[0]),name:r[1],job:r[2],inT:r[3],outT:r[4],hours:Number(r[5]||0),photos:Number(r[6]||0),folder:r[7]||''};}).filter(r=>r.inT);}
 function expensesAll_(){const t=SpreadsheetApp.getActive().getSheetByName('Expenses');if(!t)return [];
  const ts=v=>v instanceof Date?Utilities.formatDate(v,TZ,'yyyy-MM-dd HH:mm:ss'):String(v||'');
- return t.getDataRange().getValues().slice(1).filter(r=>r[0]||r[2]).map(r=>({time:ts(r[0]),code:pin_(r[1]),name:String(r[2]||''),note:String(r[3]||''),url:String(r[4]||''),vendor:String(r[5]||''),date:r[6] instanceof Date?Utilities.formatDate(r[6],TZ,'yyyy-MM-dd'):String(r[6]||''),total:r[7]===''||r[7]==null?null:r[7],category:String(r[8]||'')}));}
+ return t.getDataRange().getValues().slice(1).map((r,i)=>({row:i+2,time:ts(r[0]),code:pin_(r[1]),name:String(r[2]||''),note:String(r[3]||''),url:String(r[4]||''),vendor:String(r[5]||''),date:r[6] instanceof Date?Utilities.formatDate(r[6],TZ,'yyyy-MM-dd'):String(r[6]||''),total:r[7]===''||r[7]==null?null:r[7],category:String(r[8]||''),job:String(r[9]||'').trim()})).filter(r=>r.time||r.name);}
 function sheetWhen_(v){if(v instanceof Date&&!isNaN(v.getTime()))return v;const s=String(v||'').trim();if(!s)return null;
  try{if(/^\d{4}-\d{2}-\d{2}$/.test(s))return Utilities.parseDate(s+' 12:00',TZ,'yyyy-MM-dd HH:mm');
   if(/^\d{4}-\d{2}-\d{2}[ T]\d{2}:\d{2}/.test(s))return Utilities.parseDate(s.slice(0,19).replace('T',' '),'America/New_York','yyyy-MM-dd HH:mm:ss');}catch(e){}
@@ -283,7 +292,7 @@ function managerData_(q){
   if(d>=cut&&cap())photos.push({job:j,room:rf.getName(),name:nm,url:f.getUrl(),time:Utilities.formatDate(d,TZ,'yyyy-MM-dd HH:mm'),checklist:!!hit||nm.indexOf(rf.getName()+' ')!==0});}}});}catch(x){}
  photos.sort((a,b)=>a.time<b.time?1:-1);
  const checklistRooms=Object.keys(ckMap).map(k=>{const x=ckMap[k],items=CK_ITEMS.map(it=>({label:it,done:!!x.got[it]})),done=items.filter(it=>it.done).length;return {job:x.job,room:x.room,items:items,done:done,total:items.length};}).sort((a,b)=>a.job<b.job?-1:a.job>b.job?1:a.room<b.room?-1:1);
- const receipts=tab('Expenses').map(r=>({time:ts(r[0]),code:pin_(r[1]),name:r[2],note:r[3],url:r[4],vendor:r[5]||'',date:r[6] instanceof Date?Utilities.formatDate(r[6],TZ,'yyyy-MM-dd'):String(r[6]||''),total:r[7]===''?null:r[7],category:r[8]||''})).reverse().slice(0,200);
+ const receipts=tab('Expenses').map((r,i)=>({row:i+2,time:ts(r[0]),code:pin_(r[1]),name:r[2],note:r[3],vendor:r[5]||'',date:r[6] instanceof Date?Utilities.formatDate(r[6],TZ,'yyyy-MM-dd'):String(r[6]||''),total:r[7]===''?null:r[7],category:r[8]||'',job:String(r[9]||'').trim()})).filter(r=>r.time||r.name).reverse().slice(0,200);
  const support=tab('Support').map(r=>({time:ts(r[0]),code:pin_(r[1]),name:r[2],question:r[3],photos:r[4],answer:r[5],offTopic:!!r[6]})).reverse().slice(0,200);
  const weeksAvail=[...new Set(P.map(r=>weekKey(r.inT)).concat([thisW]))].sort().reverse(),selW=weeksAvail.indexOf(String(q.week||''))>=0?String(q.week):thisW;
  const week={week:selW,list:payCodes_().map(c=>{const x=EMP[c],elig=otEligible_(x),ss=P.filter(r=>r.code===c&&weekKey(r.inT)===selW),h=ss.filter(r=>r.outT).reduce((a,r)=>a+r.hours,0),p=weekPay_(h,x.rate,elig),d=perDiemOf_(pd,c,selW);
@@ -313,9 +322,9 @@ function masterPerson_(q){
  const seen={},punches=[];mine.forEach(function(r){if(seen[r.row])return;seen[r.row]=1;punches.push(shiftPublic_(r,now));});
  const exp=expensesAll_().filter(function(r){return r.code===hit&&receiptInWeek_(r,selW);});
  const uploads=[];
- exp.forEach(function(r){let thumb='';if(uploads.filter(function(u){return u.thumb;}).length<8){try{const id=driveFileId_(r.url);if(id)thumb=thumbData_(DriveApp.getFileById(id));}catch(e){}}
+ exp.forEach(function(r){
   const n=Number(String(r.total==null?'':r.total).replace(/[$,\s]/g,''));
-  uploads.push({kind:'receipt',name:r.vendor||'Receipt',url:r.url,time:r.time,date:r.date||String(r.time||'').slice(0,10),job:'',room:'',vendor:r.vendor,amount:isFinite(n)?+n.toFixed(2):null,category:r.category,note:r.note,thumb:thumb});});
+  uploads.push({kind:'receipt',row:r.row,name:r.vendor||'Receipt',time:r.time,date:r.date||String(r.time||'').slice(0,10),job:r.job||'',room:'',vendor:r.vendor,amount:isFinite(n)?+n.toFixed(2):null,category:r.category,note:r.note});});
  uploads.push.apply(uploads,photosForPunches_(mine));
  uploads.sort(function(a,b){return String(a.time)<String(b.time)?1:-1;});
  return {ok:true,person:name,week:selW,punches:punches,uploads:uploads};}
@@ -584,20 +593,80 @@ function myReceipts_(e,p){if(!e)return {error:'Invalid code'};const code=pin_(p.
  const mine=expensesAll_().filter(function(r){return r.code===code;}),miles=e.mileage?mileageRows_(code):[],punches=rows(code),byDay=jobsByDay_(punches),thisW=weekKey(new Date());
  const weeks={};weeks[thisW]=1;mine.forEach(function(r){const day=receiptDay_(r),up=day?sheetWhen_(day):sheetWhen_(r.time);if(up)weeks[weekKey(up)]=1;});miles.forEach(function(m){if(m.week)weeks[m.week]=1;});
  const list=Object.keys(weeks).sort().reverse(),sel=list.indexOf(String(p.week||''))>=0?String(p.week):thisW;
- const t0=Date.now();let nThumb=0;
  const receipts=mine.filter(function(r){return receiptInWeek_(r,sel);}).map(function(r){const day=receiptDay_(r),jobs=day&&byDay[day]?Object.keys(byDay[day]):[];
-  let thumb='';if(nThumb<16&&Date.now()-t0<7000){try{const id=driveFileId_(r.url);if(id){thumb=thumbData_(DriveApp.getFileById(id));if(thumb)nThumb++;}}catch(err){}}
   const amount=Number(String(r.total==null?'':r.total).replace(/[$,\s]/g,''));
-  return {time:r.time,date:r.date||day,vendor:r.vendor,category:r.category,amount:isFinite(amount)?+amount.toFixed(2):null,note:r.note,url:r.url,thumb:thumb,job:jobs.join(', ')};});
+  return {row:r.row,time:r.time,date:r.date||day,vendor:r.vendor,category:r.category,amount:isFinite(amount)?+amount.toFixed(2):null,note:r.note,job:r.job||jobs.join(', ')};});
  receipts.sort(function(a,b){return String(a.time)<String(b.time)?1:String(a.time)>String(b.time)?-1:0;});
  const total=receipts.reduce(function(a,r){return a+(r.amount==null?0:r.amount);},0);
  const hit=miles.filter(function(m){return m.week===sel;})[0]||null;
  return {ok:true,week:sel,thisWeek:thisW,weeks:list,receipts:receipts,total:+total.toFixed(2),mileage:e.mileage?(hit||{week:sel,start:null,end:null,total:null}):null};}
+function receiptStaff_(e){return !!(e&&(e.manager===true||e.master===true||e.admin===true));}
+function expenseByRow_(row){const x=SpreadsheetApp.getActive().getSheetByName('Expenses');row=Number(row);if(!x||!(row>=2)||row>x.getLastRow())return null;
+ const r=x.getRange(row,1,1,12).getValues()[0];if(!r[0]&&!r[2])return null;
+ const ts=v=>v instanceof Date?Utilities.formatDate(v,TZ,'yyyy-MM-dd HH:mm:ss'):String(v||'');
+ return {row:row,time:ts(r[0]),code:pin_(r[1]),name:String(r[2]||''),note:String(r[3]||''),url:String(r[4]||''),vendor:String(r[5]||''),date:r[6] instanceof Date?Utilities.formatDate(r[6],TZ,'yyyy-MM-dd'):String(r[6]||''),total:r[7]===''||r[7]==null?null:r[7],category:String(r[8]||''),job:String(r[9]||'').trim()};}
+function expensePublic_(rec){const amount=Number(String(rec.total==null?'':rec.total).replace(/[$,\s]/g,''));
+ return {row:rec.row,time:rec.time,date:rec.date,vendor:rec.vendor,category:rec.category,amount:isFinite(amount)?+amount.toFixed(2):null,note:rec.note,job:rec.job||''};}
+function receiptImg_(e,p){const rec=expenseByRow_(p.row);if(!rec)return {error:'Receipt not found'};
+ if(!receiptStaff_(e)&&rec.code!==pin_(p.code))return {error:'Not authorized'};
+ const id=driveFileId_(rec.url);if(!id)return {error:'That receipt has no photo.'};
+ try{const file=DriveApp.getFileById(id);let blob=p.thumb?file.getThumbnail():null;if(!blob)blob=file.getBlob();if(!blob)return {error:'Could not open that receipt.'};
+  const bytes=blob.getBytes();if(!bytes||bytes.length>8e6)return {error:'That file is too large to preview here.'};
+  return {ok:true,mimeType:blob.getContentType()||'application/octet-stream',data:Utilities.base64Encode(bytes),name:file.getName()};}catch(err){return {error:'Could not open that receipt.'};}}
+function receiptEditLog_(row,rec,editor,changes){const ss=SpreadsheetApp.getActive();let s=ss.getSheetByName('ReceiptEdits');
+ if(!s){s=ss.insertSheet('ReceiptEdits');s.appendRow(['time_et','expense_row','employee_code','employee_name','editor_name','changes']);s.setFrozenRows(1);}
+ s.appendRow([Utilities.formatDate(new Date(),TZ,'yyyy-MM-dd HH:mm:ss'),row,pinW_(rec.code),rec.name,editor.name,String(changes||'').slice(0,500)]);}
+function editReceipt_(e,p){const rec=expenseByRow_(p.row);if(!rec)return {error:'Receipt not found'};
+ if(!receiptStaff_(e)&&rec.code!==pin_(p.code))return {error:'Not authorized'};
+ const vendor=cleanName(p.vendor).slice(0,60),note=String(p.note==null?'':p.note).replace(/[\u0000-\u001f]/g,' ').replace(/\s+/g,' ').trim().slice(0,200);
+ const date=String(p.date||'').trim(),category=RECEIPT_CATS.indexOf(p.category)>=0?p.category:'';
+ if(date&&!normDate_(date))return {error:'Enter the date as year-month-day.'};
+ if(!category)return {error:'Pick a category.'};
+ const total=normTotal_(p.total);if(total===null)return {error:'Enter the amount.'};
+ let job=String(p.job==null?'':p.job).replace(/[\u0000-\u001f]/g,' ').replace(/\s+/g,' ').trim().slice(0,60);
+ if(job){const names=jobNames_();if(names.length&&names.indexOf(job)<0&&job!==rec.job)return {error:'School not found'};}
+ const changes=[];if(vendor!==rec.vendor)changes.push('vendor');if((date||'')!==(rec.date||''))changes.push('date');if(category!==rec.category)changes.push('category');
+ const oldAmt=Number(String(rec.total==null?'':rec.total).replace(/[$,\s]/g,''));if(!(isFinite(oldAmt)&&Math.abs(oldAmt-total)<0.001))changes.push('amount');
+ if(note!==rec.note)changes.push('note');if(job!==(rec.job||''))changes.push('job');
+ let mileageNote='';
+ const touchedMiles=p.mileageStart!=null&&String(p.mileageStart)!==''||p.mileageEnd!=null&&String(p.mileageEnd)!=='';
+ if(touchedMiles){const owner=EMP[rec.code];if(!owner||!owner.mileage)return {error:'Mileage is not enabled for this account'};
+  const a=miles_(p.mileageStart),b=miles_(p.mileageEnd);
+  if(a.bad||b.bad)return {error:'Enter mileage as a number (digits, optional tenths, like 45210 or 45210.5).'};
+  if(a.empty||b.empty)return {error:'Enter both the week starting and week ending mileage.'};
+  if(b.n<a.n)return {error:'Ending mileage can’t be less than starting mileage.'};
+  const day=receiptDay_(rec),when=day?sheetWhen_(day):sheetWhen_(rec.time),wk=when?weekKey(when):weekKey(new Date());
+  const f=mileageFind_(rec.code,wk),mrow=f.row||(f.s.getLastRow()+1),mt=Math.round((b.n-a.n)*10)/10;
+  f.s.getRange(mrow,1,1,7).setValues([[pinW_(rec.code),rec.name,wk,a.n,b.n,mt,Utilities.formatDate(new Date(),TZ,'yyyy-MM-dd HH:mm:ss')]]);
+  f.s.getRange(mrow,1).setNumberFormat('@');f.s.getRange(mrow,3).setNumberFormat('@').setValue(wk);changes.push('mileage');mileageNote=' mileage '+a.n+'-'+b.n;}
+ let photo=false;
+ if(p.data){if(String(p.data).length>8e6)return {error:'Photo missing or too large. Retake it.'};
+  let folder=null;try{const oid=driveFileId_(rec.url);if(oid){const old=DriveApp.getFileById(oid),ps=old.getParents();if(ps.hasNext())folder=ps.next();}}catch(err){}
+  if(!folder)folder=sub(sub(driveHome_(),'Expenses'),rec.name||'Receipts');
+  const nf=folder.createFile(Utilities.newBlob(Utilities.base64Decode(p.data),'image/jpeg',(rec.name||'Receipt')+' '+Utilities.formatDate(new Date(),TZ,'yyyy-MM-dd HH-mm-ss')+' ET.jpg'));
+  lockDriveFile_(nf);expenseSheet_().getRange(rec.row,5).setValue(nf.getUrl());photo=true;changes.push('photo');}
+ const x=expenseSheet_(),stamp=Utilities.formatDate(new Date(),TZ,'yyyy-MM-dd HH:mm:ss');
+ x.getRange(rec.row,4).setValue(note);x.getRange(rec.row,6).setValue(vendor);x.getRange(rec.row,7).setNumberFormat('@').setValue(date);x.getRange(rec.row,8).setValue(total);x.getRange(rec.row,9).setValue(category);x.getRange(rec.row,10).setValue(job);x.getRange(rec.row,11).setValue(e.name);x.getRange(rec.row,12).setValue(stamp);
+ if(changes.length)receiptEditLog_(rec.row,rec,e,changes.join(', ')+mileageNote+(photo?' (old photo kept)':''));
+ const next=expenseByRow_(rec.row);return {ok:true,receipt:expensePublic_(next||rec)};}
+function lockReceipts(e){if(e&&e.manager!==true&&e.admin!==true)return {error:'Not authorized'};
+ const n={files:0,folders:0,missing:0,errors:0},seen={};
+ function lockId(id){if(!id||seen[id])return;seen[id]=1;try{lockDriveFile_(DriveApp.getFileById(id));n.files++;}catch(err){n.errors++;}}
+ function lockFolder(folder){if(!folder)return;try{folder.setSharing(DriveApp.Access.PRIVATE,DriveApp.Permission.NONE);n.folders++;}catch(err){n.errors++;}
+  try{const eds=folder.getEditors();for(let i=0;i<eds.length;i++){try{folder.removeEditor(eds[i]);}catch(e2){}}}catch(err){}
+  try{const it=folder.getFiles();while(it.hasNext()){try{const f=it.next();if(!seen[f.getId()]){seen[f.getId()]=1;lockDriveFile_(f);n.files++;}}catch(e2){n.errors++;}}}catch(err){n.errors++;}
+  try{const subf=folder.getFolders();while(subf.hasNext())lockFolder(subf.next());}catch(err){n.errors++;}}
+ try{const sh=SpreadsheetApp.getActive().getSheetByName('Expenses');if(sh&&sh.getLastRow()>=2){const urls=sh.getRange(2,5,sh.getLastRow()-1,1).getValues();urls.forEach(function(a){const id=driveFileId_(a[0]);if(id)lockId(id);else if(String(a[0]||'').trim())n.missing++;});}
+  const home=driveHome_(),it=home.getFoldersByName('Expenses');while(it.hasNext())lockFolder(it.next());}catch(err){n.errors++;return {ok:false,error:'Could not lock every receipt. '+err.message,counts:n};}
+ Logger.log(JSON.stringify(n));return {ok:true,counts:n};}
 function out(o){return ContentService.createTextOutput(JSON.stringify(o)).setMimeType(ContentService.MimeType.JSON);}
 function doPost(ev){try{migratePins20261125();}catch(err){return out({error:'PIN update did not finish. Try again.'});}let lock=null;try{
  const p=JSON.parse(ev.postData.contents),e=EMP[p.code];if(!e)return out({error:'Invalid code'});
  if(p.action==='dash'||p.action==='dashperson')return out(masterDash_(e,p));// master dashboard: read-only, server-side master check
  if(p.action==='myreceipts')return out(myReceipts_(e,p));// own receipts only; not used by clock in/out
+ if(p.action==='receiptimg')return out(receiptImg_(e,p));// own receipt, or any for a manager or the Master login
+ if(p.action==='editreceipt'){lock=LockService.getScriptLock();lock.waitLock(20000);return out(editReceipt_(e,p));}
+ if(p.action==='lockreceipts'){lock=LockService.getScriptLock();lock.waitLock(30000);return out(lockReceipts(e));}
  if(e.master===true&&(p.action==='punch'||p.action==='manualIn'||p.action==='adjustStart'||p.action==='adjustPunch'||p.action==='break'))return out({error:'This login does not clock in.'});
  if(p.action==='qbstatus')return out(qbStatus(e));// QuickBooks: all manager-only (checked inside)
  if(p.action==='qbconnect')return out(qbConnect(e));
