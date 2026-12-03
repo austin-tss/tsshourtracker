@@ -76,8 +76,8 @@ body.wide main{max-width:720px}
 <main id="m"></main><div id="ldov" role="status" aria-live="polite" style="display:none;position:fixed;inset:0;z-index:999;background:rgba(8,12,22,.94);backdrop-filter:blur(3px);flex-direction:column;align-items:center;justify-content:center;gap:16px;color:var(--ink);font:700 20px var(--f)"><span class="spin dk" style="width:46px;height:46px;border-width:4px"></span><span>Loading…</span></div><div id="toast"></div>
 <script>
 // ===== App version: bump on every release; open pages auto-reload when a newer one is live =====
-const APP_V='69';
-async function vCheck(){try{if(uploading||man||(typeof dashBusy!=='undefined'&&dashBusy)||(typeof adj!=='undefined'&&adj)||(typeof ed!=='undefined'&&ed)||(typeof ck!=='undefined'&&ck.busy)||(typeof rcBusy!=='undefined'&&rcBusy)||(typeof rcPend!=='undefined'&&rcPend)||(typeof mi!=='undefined'&&mi&&(mi.busy||mi.dirty)))return;const t=await (await fetch(location.pathname+'?cb='+Date.now(),{cache:'no-store'})).text(),v=(t.match(/APP_V='(\d+)'/)||[])[1];
+const APP_V='70';
+async function vCheck(){try{if(uploading||man||(typeof dashBusy!=='undefined'&&dashBusy)||(typeof myRcBusy!=='undefined'&&myRcBusy)||(typeof adj!=='undefined'&&adj)||(typeof ed!=='undefined'&&ed)||(typeof ck!=='undefined'&&ck.busy)||(typeof rcBusy!=='undefined'&&rcBusy)||(typeof rcPend!=='undefined'&&rcPend)||(typeof mi!=='undefined'&&mi&&(mi.busy||mi.dirty)))return;const t=await (await fetch(location.pathname+'?cb='+Date.now(),{cache:'no-store'})).text(),v=(t.match(/APP_V='(\d+)'/)||[])[1];
  if(v&&v!==APP_V)location.replace(location.pathname+'?v='+v);}catch(e){}}
 addEventListener('load',vCheck);document.addEventListener('visibilitychange',()=>{if(!document.hidden)vCheck()});addEventListener('pageshow',e=>{if(e.persisted)vCheck()});
 
@@ -139,6 +139,14 @@ function mockBreakInfo(breaks){const list=breaks||[];const ob=[].concat(list).re
 function mockLiveOn(){if(!mockOpen)return null;const info=mockBreakInfo(mockOpen.breaks),who=MOCK_EMP[code]||{name:'Employee'};
  return {row:2,name:who.name,code:code,job:mockOpen.job,since:String(mockOpen.in||'').replace(/^\w+ \w+ \d+, /,''),inIso:mockOpen.inIso,hours:+Math.max(0,(Date.now()-new Date(mockOpen.inIso).getTime()-info.breakMs)/36e5).toFixed(2),onBreak:info.onBreak,breakStart:info.breakStart,breakMin:info.breakMin,manual:!!mockOpen.originalIn,manualReason:mockOpen.manualReason||'',originalIn:mockOpen.originalIn||'',note:mockOpen.originalIn?'Adjusted from '+mockOpen.originalIn:''};}
 function mockPrevWeek(){const d=new Date(weekNow()+'T12:00:00Z');d.setUTCDate(d.getUTCDate()-7);return d.toISOString().slice(0,10);}
+function mockMyReceipts(who,b){const week=weekNow(),prev=mockPrevWeek(),sel=b.week===prev?prev:week;
+ const thumb='data:image/svg+xml,'+encodeURIComponent('<svg xmlns="http://www.w3.org/2000/svg" width="160" height="120"><rect width="160" height="120" fill="#1d4ed8"/><text x="18" y="68" fill="white" font-size="18">Receipt</text></svg>');
+ const all=who.name==='William Griffin'?[{week:week,time:'2026-12-02 13:40:00',date:'2026-12-02',vendor:'HOFER KG',category:'Meals',amount:22.41,note:'',url:'https://drive.google.com/file/d/demo/view',thumb:thumb,job:'WT Moore'},{week:prev,time:'2026-11-20 09:15:00',date:'2026-11-20',vendor:'Home Depot',category:'Materials/Parts',amount:48.15,note:'',url:'https://drive.google.com/file/d/demo2/view',thumb:thumb,job:'Ruediger'}]:[];
+ const weeks=[week].concat(all.map(r=>r.week)).filter((w,i,a)=>a.indexOf(w)===i).sort().reverse();
+ const receipts=all.filter(r=>r.week===sel).map(r=>{const x=Object.assign({},r);delete x.week;return x;});
+ const total=+receipts.reduce((a,r)=>a+Number(r.amount||0),0).toFixed(2);
+ const mileage=who.mileage?(sel===week?{week:sel,start:45210,end:45580,total:370}:{week:sel,start:44000,end:45210,total:1210}):null;
+ return{ok:true,week:sel,thisWeek:week,weeks:weeks,receipts:receipts,total:total,mileage:mileage};}
 function mockDash(who,b){if(!who.master)return{error:'Not authorized'};
  const week=weekNow(),prev=mockPrevWeek(),sel=b.week===prev?prev:week,past=sel!==week,ago=16.4*3600000,tin=new Date(Date.now()-ago).toISOString(),tshort=new Date(Date.now()-3.2*3600000).toISOString();
  const thumb='data:image/svg+xml,'+encodeURIComponent('<svg xmlns="http://www.w3.org/2000/svg" width="160" height="120"><rect width="160" height="120" fill="#1d4ed8"/><text x="16" y="68" fill="white" font-size="18">Photo</text></svg>');
@@ -153,6 +161,7 @@ function mockDash(who,b){if(!who.master)return{error:'Not authorized'};
  return{ok:true,week:sel,thisWeek:week,weeks:[week,prev],jobs:mockJobs.slice(),generated:'just now',people:people};}
 function mock(b){const t=new Date(Date.now()-(2*3600+17*60)*1000).toISOString(),who=MOCK_EMP[code]||{name:'Alex'};
  if(b.action==='dash'||b.action==='dashperson')return mockDash(who,b);
+ if(b.action==='myreceipts')return mockMyReceipts(who,b);
  if(who.master&&(b.action==='punch'||b.action==='manualIn'||b.action==='adjustStart'||b.action==='adjustPunch'||b.action==='break'))return{error:'This login does not clock in.'};
  if(b.action==='master')return{master:'WT Moore'};
  if(b.action==='deljob'){mockJobs=mockJobs.filter(j=>j!==b.job);return{ok:true,jobs:mockJobs.slice(),folders:mockFolderMap()};}
@@ -216,7 +225,9 @@ function mock(b){const t=new Date(Date.now()-(2*3600+17*60)*1000).toISOString(),
   mockHist.manual=true;mockHist.manualReason=String(b.reason||'').replace(/\s+/g,' ').trim();mockHist.note='Adjusted from '+wasIn+' to '+wasOut;timeAdj=true;
  }
  const hist=Object.assign({},mockHist);
- const ret={plan:new URLSearchParams(location.search).get('plan')||'paid',name:who.name,rate:rate,admin:!!who.admin,otEligible:otOn,manager:!!who.manager,master:!!who.master,mileage:!!who.mileage,weekMileage:who.mileage?(mockMiles[code+'|'+week]||{ok:true,week:week,start:null,end:null,total:null}):undefined,jobs:mockJobs.slice(),folders:mockFolderMap(),open:open,weeks:[{week:week,hours:hours,regular:+reg.toFixed(2),overtime:+otHrs.toFixed(2),pay:pay,perDiemDays:who.admin?1:0,perDiem:who.admin?50:0,shifts:who.admin?[]:[hist]}]};
+ const weekRow={week:week,hours:hours,regular:+reg.toFixed(2),overtime:+otHrs.toFixed(2),pay:pay,shifts:who.admin?[]:[hist]};
+ if(who.manager){weekRow.perDiemDays=who.admin?1:2;weekRow.perDiem=who.admin?50:100;}
+ const ret={plan:new URLSearchParams(location.search).get('plan')||'paid',name:who.name,rate:rate,admin:!!who.admin,otEligible:otOn,manager:!!who.manager,master:!!who.master,mileage:!!who.mileage,weekMileage:who.mileage?(mockMiles[code+'|'+week]||{ok:true,week:week,start:null,end:null,total:null}):undefined,jobs:mockJobs.slice(),folders:mockFolderMap(),open:open,weeks:[weekRow]};
  if(b.action==='manualIn'){ret.manualIn=true;if(manualFull){ret.manualShift=true;ret.open=null;}}
  if(adjusted){ret.startAdjusted=true;ret.was=mockOpen&&mockOpen.originalIn;ret.nowIn=mockOpen&&mockOpen.in;}
  if(timeAdj)ret.timeAdjusted=true;if(breakSet)ret.breakSet=true;return ret;}
@@ -239,6 +250,7 @@ function render(){readManual();readAdjust();readEdit();clearInterval(tick);
  const first=S.name.split(' ')[0];const w=S.weeks.find(x=>x.week===weekNow());
  if(tab==='support')return supportView();
  if(tab==='receipts')return receiptView();
+ if(tab==='myrc')return myRcView();
  if(tab==='links')return linksView();
  if(tab==='maps')return mapsView();
  if(tab==='manager')return mgrView();
@@ -250,9 +262,10 @@ function render(){readManual();readAdjust();readEdit();clearInterval(tick);
  else{adj=null;if(!job||S.jobs.indexOf(job)<0)job=S.jobs[0];h+=`<div class="mute" style="margin-top:14px">Choose your school</div>${schoolPicker()}
   <button class="big in" id="pb" onclick="punch()" ${man&&man.busy?'disabled':''}>Clock in</button>${manualBox()}</div>`;}
  const hrs=w?w.hours:0,pct=Math.min(100,hrs/40*100),otOn=S.otEligible!==false;
- h+=S.admin?`<div class="card"><div class="row"><h2 style="font-size:17px">This week</h2><span class="mute">Sun–Sat</span></div><div class="stats"><div class="stat"><b>${hrs.toFixed(1)}</b><small>hours</small></div><div class="stat"><b>$${Number(w&&w.perDiem||0).toFixed(0)}</b><small>Per diem</small></div></div><div class="mute" style="margin-top:6px;font-size:13px">Test punches are not included in payroll. Per diem is separate.</div></div>`:`<div class="card"><div class="row"><h2 style="font-size:17px">This week</h2><span class="mute">Sun–Sat</span></div><div class="stats"><div class="stat"><b>${hrs.toFixed(1)}</b><small>hours</small></div><div class="stat"><b>${(w?w.overtime:0).toFixed(1)}</b><small>overtime</small></div><div class="stat"><b>$${(w?w.pay:0).toFixed(0)}</b><small>gross pay</small></div><div class="stat"><b>$${Number(w&&w.perDiem||0).toFixed(0)}</b><small>Per diem</small></div></div>
+ h+=S.admin?`<div class="card"><div class="row"><h2 style="font-size:17px">This week</h2><span class="mute">Sun–Sat</span></div><div class="stats"><div class="stat"><b>${hrs.toFixed(1)}</b><small>hours</small></div></div><div class="mute" style="margin-top:6px;font-size:13px">Test punches are not included in payroll.</div></div>`:`<div class="card"><div class="row"><h2 style="font-size:17px">This week</h2><span class="mute">Sun–Sat</span></div><div class="stats"><div class="stat"><b>${hrs.toFixed(1)}</b><small>hours</small></div><div class="stat"><b>${(w?w.overtime:0).toFixed(1)}</b><small>overtime</small></div><div class="stat"><b>$${(w?w.pay:0).toFixed(0)}</b><small>gross pay</small></div></div>
  <div class="bar ${otOn&&hrs>40?'ot':''}"><i style="width:0" data-w="${pct}"></i></div><div class="row mute" style="margin-top:6px;font-size:13px"><span>${otOn?(hrs>=40?'Overtime pays 1.5× now':(40-hrs).toFixed(1)+' h to overtime'):'Straight time (no OT premium)'}</span><span>40 h</span></div></div>`;
- if(S.weeks.length)h+=`<div class="card"><details ${ed?'open':''}><summary class="row">History <span class="mute">${S.weeks.length} week${S.weeks.length>1?'s':''} ▾</span></summary>${S.weeks.map(x=>`<div style="margin-top:14px"><div class="row"><b>Week of ${x.week}</b><span style="text-align:right">${S.admin?'':`<b>$${x.pay.toFixed(2)}</b>`}<div class="mute" style="font-size:12px;color:#30B0F8">Per diem ${x.perDiemDays||0} day${(x.perDiemDays||0)===1?'':'s'} · $${Number(x.perDiem||0).toFixed(2)}</div></span></div><div class="mute" style="font-size:13px">${S.admin?x.hours+' h':x.hours+' h · reg '+x.regular+' · OT '+x.overtime}</div>${(x.shifts||[]).map(histShift).join('')}</div>`).join('')}</details></div>`;
+ h+=`<button class="big" style="margin-top:0;height:52px;font-size:16px;background:var(--card);border:1px solid #3b4590;box-shadow:var(--sh)" onclick="tab='myrc';render();scrollTo(0,0)"><span style="color:#93c5fd">🧾 My receipts ›</span></button>`;
+ if(S.weeks.length)h+=`<div class="card"><details ${ed?'open':''}><summary class="row">History <span class="mute">${S.weeks.length} week${S.weeks.length>1?'s':''} ▾</span></summary>${S.weeks.map(x=>`<div style="margin-top:14px"><div class="row"><b>Week of ${x.week}</b><span style="text-align:right">${S.admin?'':`<b>$${x.pay.toFixed(2)}</b>`}</span></div><div class="mute" style="font-size:13px">${S.admin?x.hours+' h':x.hours+' h · reg '+x.regular+' · OT '+x.overtime}</div>${(x.shifts||[]).map(histShift).join('')}</div>`).join('')}</details></div>`;
  m.innerHTML=h;requestAnimationFrame(()=>document.querySelectorAll('.bar i').forEach(b=>b.style.width=b.dataset.w+'%'));
  if(S.open){const t0=new Date(S.open.inIso).getTime(),breaks=S.open.breaks||[],onB=!!S.open.onBreak,b0=S.open.breakStart?new Date(S.open.breakStart).getTime():0,f=()=>{const e=$('tm');if(!e)return;const now=Date.now();if(onB&&b0){e.textContent=fmtT(now-b0);return;}let br=0;breaks.forEach(x=>{const s=new Date(x.s).getTime(),en=x.e?new Date(x.e).getTime():now;if(s&&en>s)br+=en-s;});e.textContent=fmtT(Math.max(0,now-t0-br));};f();tick=setInterval(f,1000);renderRooms();startRoomPoll();}else if(roomPoll){clearInterval(roomPoll);roomPoll=null;}}
 let brkBusy=false;
@@ -796,12 +809,28 @@ async function miSave(){if(mi.busy||!canMi())return;const r=miLive(true);if(!r||
   if(!res||!res.ok)throw Error((res&&res.error)||'Mileage could not be saved. Ask Austin to deploy the latest Apps Script.');
   miApply(res);mi.dirty=false;mi.fetchWeek=res.week||weekNow();mi.busy=false;toast('Mileage saved');if(tab==='receipts'&&!rcPend)receiptView();}
  catch(e){mi.busy=false;if($('miS')){$('miS').disabled=false;$('miE').disabled=false;}if(btn){btn.disabled=false;btn.textContent='Save mileage';}const er=$('miErr');if(er){er.style.display='flex';er.textContent=e.message;}toast(e.message,1);}}
+let myRc=null,myRcErr='',myRcBusy=false,myRcWeek='';
+function myRcWk(w){myRcWeek=w;myRc=null;myRcLoad();}
+async function myRcLoad(){if(myRcBusy)return;myRcBusy=true;myRcErr='';myRcView();
+ try{const r=await call({action:'myreceipts',code,week:myRcWeek||undefined},60000);if(!r||!r.ok||!Array.isArray(r.receipts))throw Error('The server needs an update before weekly receipts work. Tell Austin.');myRc=r;myRcWeek=r.week||myRcWeek;myRcErr='';}
+ catch(e){myRcErr=e.message;}
+ myRcBusy=false;if(tab==='myrc')myRcView();}
+function myRcView(){clearInterval(tick);if(!myRc&&!myRcBusy&&!myRcErr){myRcLoad();return;}
+ const wl=k=>{const a=new Date(k+'T12:00:00'),b=new Date(a.getTime()+6*864e5),o={month:'short',day:'numeric'};return a.toLocaleDateString('en-US',o)+' – '+b.toLocaleDateString('en-US',o);};
+ let h=tabsHtml()+`<div class="card" style="margin-top:12px"><button class="link" style="padding:0" onclick="tab='clock';render()">‹ Clock</button><div class="row" style="margin-top:6px"><div><h2 style="font-size:20px">My receipts</h2><div class="mute" style="font-size:13px">Your receipts only · Sun–Sat Eastern</div></div></div></div>`;
+ if(myRcErr)h+=`<div class="card"><h2 style="font-size:17px">⚠️ ${esc(myRcErr)}</h2><button class="btn" onclick="myRc=null;myRcLoad()">Retry</button></div>`;
+ else if(!myRc)h+=`<div class="card"><div class="spin dk"></div></div>`;
+ else{const d=myRc,ws=d.weeks||[d.week],rows=d.receipts||[];
+  h+=`<div class="card"><label class="mute" style="font-size:13px;font-weight:600">Week</label><select class="field" onchange="myRcWk(this.value)">${ws.map(k=>`<option value="${k}"${k===d.week?' selected':''}>${wl(k)}${k===d.thisWeek?' (this week)':''}</option>`).join('')}</select></div>`;
+  if(d.mileage){const m=d.mileage;h+=`<div class="card"><h2 style="font-size:17px">Mileage</h2><div class="mute" style="font-size:14px">${m.total==null?'No mileage logged this week.':'Start '+esc(String(m.start))+' · End '+esc(String(m.end))+' · <b style="color:var(--ink)">'+esc(String(m.total))+' mi</b>'}</div></div>`;}
+  h+=`<div class="card"><h2 style="font-size:17px">Receipts</h2>${rows.length?`<div class="thumbs">${rows.filter(r=>r.thumb).map(r=>`<a href="${esc(r.url||'#')}" target="_blank" rel="noopener"><img alt="${esc(r.vendor||'Receipt')}" src="${r.thumb}"></a>`).join('')}</div>`+rows.map(r=>`<div class="shift"><span><b>${esc(r.vendor||'Receipt')}</b><div class="mute" style="font-size:13px">${esc(r.date||'')}${r.time?' · '+esc(r.time)+' ET':''}${r.category?' · '+esc(r.category):''}${r.job?'<br>'+esc(r.job):''}${r.note?'<br>'+esc(r.note):''}</div></span><span style="text-align:right">${r.amount==null?'':`<b>$${Number(r.amount).toFixed(2)}</b>`}${r.url?`<div><a href="${esc(r.url)}" target="_blank" rel="noopener" style="color:#60a5fa">Open</a></div>`:''}</span></div>`).join('')+'<div class="shift"><b>Week total</b><b>$'+Number(d.total||0).toFixed(2)+'</b></div>':'<div class="mute">No receipts this week.</div><div class="shift"><b>Week total</b><b>$0.00</b></div>'}</div>`;}
+ m.innerHTML=h;}
 function receiptView(){clearInterval(tick);if(rcPend)return rcConfirm();const paid=S&&S.plan==='paid';
  m.innerHTML=tabsHtml()+`<div class="card" style="margin-top:12px"><h2 style="font-size:18px">Receipts</h2><div class="sub">${paid?'Scan a receipt — the app reads it, you confirm, and it saves to Expenses.':'Snap a receipt — it uploads to Expenses in Drive.'}</div>
  ${paid?'':`<input id="rnote" class="field" maxlength="60" placeholder="Note (optional), e.g. Home Depot">`}
  <label class="big" style="display:grid;place-items:center;background:linear-gradient(135deg,var(--brand),var(--brand2));color:#fff"><span>${rcBusy?`<span class="spin"></span> ${paid?'Reading receipt…':'Uploading…'}`:paid?'📷 Scan Receipt':'📷 Take Photo'}</span><input type="file" accept="image/*" capture="environment" class="fi" ${rcBusy?'disabled':''} onchange="${paid?'rcScan':'receiptShot'}(this)"></label>
  ${paid?`<label class="btn sec" style="display:grid;place-items:center;margin-top:10px;${rcBusy?'opacity:.6':''}">🖼 Upload from photos<input type="file" accept="image/*" class="fi" ${rcBusy?'disabled':''} onchange="rcScan(this)"></label>`:''}
- <div class="dn">🔒 Photos upload automatically to TSS Google Drive · not saved to your phone</div>${rcList()}</div>`+miCard();
+ <div class="dn">🔒 Photos upload automatically to TSS Google Drive · not saved to your phone</div><button class="link" style="padding:10px 0 0" onclick="tab='myrc';render()">My receipts ›</button>${rcList()}</div>`+miCard();
  if(canMi()){const r=miLive(false);if(mi.err&&!(r&&r.err)){const er=$('miErr');if(er){er.style.display='flex';er.textContent=mi.err;}}if(!mi.fetching&&!mi.busy&&!mi.dirty&&mi.fetchWeek!==weekNow())miFetch();}}
 async function rcScan(i){const f=i.files[0];i.value='';if(!f||rcBusy)return;rcBusy=true;receiptView();let data;
  try{data=await b64(await shrink(f,1600,0.8));}catch(e){rcBusy=false;receiptView();return toast('Could not read that photo: '+e.message,1);}
