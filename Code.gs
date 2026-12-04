@@ -1,4 +1,4 @@
-// TSShourtracker backend: Google Apps Script bound to a Google Sheet. Code.gs v56.
+// TSShourtracker backend: Google Apps Script bound to a Google Sheet. Code.gs v57.
 // Deploy > New deployment > Web app, Execute as: Me, Access: Anyone. Paste the /exec URL into index.html (API const).
 const TZ='America/New_York';
 // Clock in/out mail always goes here. EMP to/cc must not send anywhere else.
@@ -109,7 +109,8 @@ function summary(code){const e=EMP[code],rs=rows(code),weeks={},admin=e.admin===
  Object.keys(pd).forEach(function(id){const wk=id.split('|')[1];if(wk&&!weeks[wk])weeks[wk]={week:wk,hours:0,shifts:[]};});
  const showDiem=e.manager===true,list=Object.values(weeks).sort((a,b)=>a.week<b.week?1:-1).map(w=>{const diem=perDiemOf_(pd,code,w.week);if(admin){const h=+Number(w.hours).toFixed(2);const row={...w,hours:h,regular:h,overtime:0,pay:0};if(showDiem){row.perDiemDays=diem.days;row.perDiem=diem.amount;}return row;}const p=weekPay_(w.hours,e.rate,otEligible_(e));
   const row={...w,hours:+w.hours.toFixed(2),regular:p.regular,overtime:p.overtime,pay:p.pay};if(showDiem){row.perDiemDays=diem.days;row.perDiem=diem.amount;}return row;});
- const open=rs.find(r=>!r.outT),ob=open?openBreak_(open.breaks):null;const o={name:e.name,rate:admin?null:e.rate,admin:admin,otEligible:admin?false:otEligible_(e),jobs:jobsList(),addrs:addrMap(),away:away,folders:folderMap(),open:open?{job:open.job,in:fmt(open.inT),inIso:String(open.inT),onBreak:!!ob,breakStart:ob?ob.s:'',breakMin:breakMin_(open.breaks,new Date()),breaks:open.breaks||[]}:null,weeks:list,manager:!!e.manager,master:e.master===true,plan:PLAN};
+ const open=rs.find(r=>!r.outT),ob=open?openBreak_(open.breaks):null;const thisW=weekKey(new Date()),hc=hoursConfirmFor_(code,thisW);
+ const o={name:e.name,rate:admin?null:e.rate,admin:admin,otEligible:admin?false:otEligible_(e),jobs:jobsList(),addrs:addrMap(),away:away,folders:folderMap(),open:open?{job:open.job,in:fmt(open.inT),inIso:String(open.inT),onBreak:!!ob,breakStart:ob?ob.s:'',breakMin:breakMin_(open.breaks,new Date()),breaks:open.breaks||[]}:null,weeks:list,hoursConfirm:{week:thisW,status:hc?hc.status:'',note:hc?hc.note:''},manager:!!e.manager,master:e.master===true,plan:PLAN};
  if(e.mileage){o.mileage=true;try{o.weekMileage=mileageGet(code);}catch(x){o.weekMileage={ok:false,week:weekKey(new Date()),start:null,end:null,total:null};}}
  return o;}
 
@@ -295,8 +296,9 @@ function managerData_(q){
  const receipts=tab('Expenses').map((r,i)=>({row:i+2,time:ts(r[0]),code:pin_(r[1]),name:r[2],note:r[3],vendor:r[5]||'',date:r[6] instanceof Date?Utilities.formatDate(r[6],TZ,'yyyy-MM-dd'):String(r[6]||''),total:r[7]===''?null:r[7],category:r[8]||'',job:String(r[9]||'').trim()})).filter(r=>r.time||r.name).reverse().slice(0,200);
  const support=tab('Support').map(r=>({time:ts(r[0]),code:pin_(r[1]),name:r[2],question:r[3],photos:r[4],answer:r[5],offTopic:!!r[6]})).reverse().slice(0,200);
  const weeksAvail=[...new Set(P.map(r=>weekKey(r.inT)).concat([thisW]))].sort().reverse(),selW=weeksAvail.indexOf(String(q.week||''))>=0?String(q.week):thisW;
- const week={week:selW,list:payCodes_().map(c=>{const x=EMP[c],elig=otEligible_(x),ss=P.filter(r=>r.code===c&&weekKey(r.inT)===selW),h=ss.filter(r=>r.outT).reduce((a,r)=>a+r.hours,0),p=weekPay_(h,x.rate,elig),d=perDiemOf_(pd,c,selW);
-  return {code:c,name:x.name,rate:x.rate,otEligible:elig,hours:+h.toFixed(2),overtime:p.overtime,pay:p.pay,perDiemDays:d.days,perDiem:d.amount,shifts:ss.map(r=>({row:r.row,job:r.job,in:fmt(r.inT),out:r.outT?fmt(r.outT):'',open:!r.outT,hours:+(r.outT?r.hours:workedHours_(r.inT,now,r.breaks)).toFixed(2),breakMin:r.breakMin||breakMin_(r.breaks,r.outT||now),onBreak:!r.outT&&!!openBreak_(r.breaks),manual:r.manualFlag||!!r.note,manualReason:r.manualReason,manualOut:!!r.manualOut,originalIn:r.originalIn,originalOut:r.originalOut,note:r.note}))};})};
+ const hcAll=hoursConfirmMap_(selW);
+ const week={week:selW,list:payCodes_().map(c=>{const x=EMP[c],elig=otEligible_(x),ss=P.filter(r=>r.code===c&&weekKey(r.inT)===selW),h=ss.filter(r=>r.outT).reduce((a,r)=>a+r.hours,0),p=weekPay_(h,x.rate,elig),d=perDiemOf_(pd,c,selW),hc=hcAll[c]||{status:'',note:''};
+  return {code:c,name:x.name,rate:x.rate,otEligible:elig,hours:+h.toFixed(2),overtime:p.overtime,pay:p.pay,perDiemDays:d.days,perDiem:d.amount,hoursConfirm:hc.status||'',hoursConfirmNote:hc.note||'',shifts:ss.map(r=>({row:r.row,job:r.job,in:fmt(r.inT),out:r.outT?fmt(r.outT):'',open:!r.outT,hours:+(r.outT?r.hours:workedHours_(r.inT,now,r.breaks)).toFixed(2),breakMin:r.breakMin||breakMin_(r.breaks,r.outT||now),onBreak:!r.outT&&!!openBreak_(r.breaks),manual:r.manualFlag||!!r.note,manualReason:r.manualReason,manualOut:!!r.manualOut,originalIn:r.originalIn,originalOut:r.originalOut,note:r.note}))};})};
  const perDiem=Object.keys(EMP).filter(function(c){return EMP[c].master!==true;}).map(function(c){const d=perDiemOf_(pd,c,selW);return {code:c,name:EMP[c].name,admin:EMP[c].admin===true,days:d.days,amount:d.amount};}).filter(function(x){return x.days>0;});
  return {ok:true,week:week,weeks:weeksAvail,jobs:jobsList(),addrs:addrMap(),away:away,folders:folderMap(),generated:fmt(now),thisWeek:thisW,lastWeek:prevW,onNow,totals,perDiem:perDiem,shifts,photos,checklistRooms:checklistRooms,roomDeletions:roomDelRows_(),receipts,support};}
 // ===== Master dashboard (read-only). Only EMP entries with master:true. Never returns other people's PINs. =====
@@ -304,14 +306,15 @@ function masterDash_(e,p){if(!e||e.master!==true)return {error:'Not authorized'}
 function masterWeek_(q){
  const now=new Date(),thisW=weekKey(now),P=punchesAll_(),away=awayMap_(),pd=perDiemWeeks_(P,away),exp=expensesAll_();
  const weeksAvail=[...new Set(P.map(r=>weekKey(r.inT)).concat([thisW]))].sort().reverse(),selW=weeksAvail.indexOf(String(q.week||''))>=0?String(q.week):thisW;
- const people=Object.keys(EMP).filter(function(c){return EMP[c].master!==true;}).map(function(c){const x=EMP[c],admin=x.admin===true,elig=otEligible_(x);
+ const hcAll=hoursConfirmMap_(selW);
+ const people=Object.keys(EMP).filter(function(c){return EMP[c].master!==true;}).map(function(c){const x=EMP[c],admin=x.admin===true,elig=otEligible_(x),hc=hcAll[c]||{status:'',note:''};
   const ss=P.filter(function(r){return r.code===c&&weekKey(r.inT)===selW;}),h=ss.filter(function(r){return r.outT;}).reduce(function(a,r){return a+Number(r.hours||0);},0);
   const pay=admin?{regular:+Number(h).toFixed(2),overtime:0,pay:0}:weekPay_(h,x.rate,elig),diem=perDiemOf_(pd,c,selW);
   const open=P.filter(function(r){return r.code===c&&!r.outT;})[0];
   let live={on:false,job:'',since:'',inIso:'',hours:0,elapsed:0,long:false,onBreak:false,breaks:[]};
   if(open){const elapsed=(now-new Date(open.inT))/36e5,ob=openBreak_(open.breaks);live={on:true,job:String(open.job||''),since:fmt(open.inT),inIso:String(open.inT),hours:+workedHours_(open.inT,now,open.breaks).toFixed(2),elapsed:+elapsed.toFixed(2),long:elapsed>14,onBreak:!!ob,breaks:open.breaks||[]};}
   const receipts=exp.filter(function(r){return r.code===c&&receiptInWeek_(r,selW);}).reduce(function(a,r){const n=Number(String(r.total==null?'':r.total).replace(/[$,\s]/g,''));return a+(isFinite(n)?n:0);},0);
-  return {name:x.name,admin:admin,rate:admin?null:x.rate,otEligible:admin?false:elig,hours:+Number(h).toFixed(2),regular:pay.regular,overtime:pay.overtime,pay:pay.pay,perDiemDays:diem.days,perDiem:diem.amount,receipts:+receipts.toFixed(2),live:live,shifts:ss.map(function(r){return shiftPublic_(r,now);})};
+  return {name:x.name,admin:admin,rate:admin?null:x.rate,otEligible:admin?false:elig,hours:+Number(h).toFixed(2),regular:pay.regular,overtime:pay.overtime,pay:pay.pay,perDiemDays:diem.days,perDiem:diem.amount,receipts:+receipts.toFixed(2),hoursConfirm:hc.status||'',hoursConfirmNote:hc.note||'',live:live,shifts:ss.map(function(r){return shiftPublic_(r,now);})};
  }).sort(function(a,b){if(a.live.long!==b.live.long)return a.live.long?-1:1;if(a.live.on!==b.live.on)return a.live.on?-1:1;return a.name<b.name?-1:a.name>b.name?1:0;});
  return {ok:true,week:selW,thisWeek:thisW,weeks:weeksAvail,jobs:jobNames_(),generated:fmt(now),people:people};}
 function masterPerson_(q){
@@ -659,11 +662,29 @@ function lockReceipts(e){if(e&&e.manager!==true&&e.admin!==true)return {error:'N
  try{const sh=SpreadsheetApp.getActive().getSheetByName('Expenses');if(sh&&sh.getLastRow()>=2){const urls=sh.getRange(2,5,sh.getLastRow()-1,1).getValues();urls.forEach(function(a){const id=driveFileId_(a[0]);if(id)lockId(id);else if(String(a[0]||'').trim())n.missing++;});}
   const home=driveHome_(),it=home.getFoldersByName('Expenses');while(it.hasNext())lockFolder(it.next());}catch(err){n.errors++;return {ok:false,error:'Could not lock every receipt. '+err.message,counts:n};}
  Logger.log(JSON.stringify(n));return {ok:true,counts:n};}
+function hoursConfirmSheet_(){const ss=SpreadsheetApp.getActive();let s=ss.getSheetByName('HoursConfirmations');
+ if(!s){s=ss.insertSheet('HoursConfirmations');s.appendRow(['timestamp','code','name','week','status','hours','note']);s.setFrozenRows(1);}return s;}
+function hoursConfirmMap_(week){const s=SpreadsheetApp.getActive().getSheetByName('HoursConfirmations'),o={};if(!s||s.getLastRow()<2)return o;
+ const v=s.getRange(2,1,s.getLastRow()-1,7).getValues();
+ v.forEach(function(r){const w=weekCell_(r[3])||String(r[3]||'').slice(0,10);if(w!==week)return;const c=pin_(r[1]);if(!c)return;o[c]={status:String(r[4]||''),note:String(r[6]||''),hours:Number(r[5]||0)};});
+ return o;}
+function hoursConfirmFor_(code,week){return hoursConfirmMap_(week)[pin_(code)]||null;}
+function confirmHours_(e,p){if(!e||e.master===true)return {error:'Not authorized'};const code=pin_(p.code);if(!EMP[code]||EMP[code]!==e)return {error:'Not authorized'};
+ const week=String(p.week||'');if(!/^\d{4}-\d{2}-\d{2}$/.test(week))return {error:'Pick a week'};
+ const status=p.status==='confirmed'?'confirmed':p.status==='flagged'?'flagged':'';if(!status)return {error:'Pick confirmed or flagged'};
+ const note=String(p.note||'').replace(/[\u0000-\u001f]/g,' ').replace(/\s+/g,' ').trim().slice(0,200);
+ if(status==='flagged'&&!note)return {error:'Add a short note about what is wrong'};
+ const w=(summary(code).weeks||[]).find(function(x){return x.week===week;}),hours=w?Number(w.hours)||0:0;
+ const s=hoursConfirmSheet_();
+ s.appendRow([Utilities.formatDate(new Date(),TZ,'yyyy-MM-dd HH:mm:ss'),pinW_(code),e.name,week,status,hours,note]);
+ s.getRange(s.getLastRow(),4).setNumberFormat('@').setValue(week);
+ return {ok:true,hoursConfirm:{week:week,status:status,note:note,hours:hours}};}
 function out(o){return ContentService.createTextOutput(JSON.stringify(o)).setMimeType(ContentService.MimeType.JSON);}
 function doPost(ev){try{migratePins20261125();}catch(err){return out({error:'PIN update did not finish. Try again.'});}let lock=null;try{
  const p=JSON.parse(ev.postData.contents),e=EMP[p.code];if(!e)return out({error:'Invalid code'});
  if(p.action==='dash'||p.action==='dashperson')return out(masterDash_(e,p));// master dashboard: read-only, server-side master check
  if(p.action==='myreceipts')return out(myReceipts_(e,p));// own receipts only; not used by clock in/out
+ if(p.action==='confirmhours'){lock=LockService.getScriptLock();lock.waitLock(20000);return out(confirmHours_(e,p));}
  if(p.action==='receiptimg')return out(receiptImg_(e,p));// own receipt, or any for a manager or the Master login
  if(p.action==='editreceipt'){lock=LockService.getScriptLock();lock.waitLock(20000);return out(editReceipt_(e,p));}
  if(p.action==='lockreceipts'){lock=LockService.getScriptLock();lock.waitLock(30000);return out(lockReceipts(e));}
