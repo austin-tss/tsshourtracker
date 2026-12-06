@@ -1,4 +1,4 @@
-// TSShourtracker backend: Google Apps Script bound to a Google Sheet. Code.gs v57.
+// TSShourtracker backend: Google Apps Script bound to a Google Sheet. Code.gs v58.
 // Deploy > New deployment > Web app, Execute as: Me, Access: Anyone. Paste the /exec URL into index.html (API const).
 const TZ='America/New_York';
 // Clock in/out mail always goes here. EMP to/cc must not send anywhere else.
@@ -110,7 +110,7 @@ function summary(code){const e=EMP[code],rs=rows(code),weeks={},admin=e.admin===
  const showDiem=e.manager===true,list=Object.values(weeks).sort((a,b)=>a.week<b.week?1:-1).map(w=>{const diem=perDiemOf_(pd,code,w.week);if(admin){const h=+Number(w.hours).toFixed(2);const row={...w,hours:h,regular:h,overtime:0,pay:0};if(showDiem){row.perDiemDays=diem.days;row.perDiem=diem.amount;}return row;}const p=weekPay_(w.hours,e.rate,otEligible_(e));
   const row={...w,hours:+w.hours.toFixed(2),regular:p.regular,overtime:p.overtime,pay:p.pay};if(showDiem){row.perDiemDays=diem.days;row.perDiem=diem.amount;}return row;});
  const open=rs.find(r=>!r.outT),ob=open?openBreak_(open.breaks):null;const thisW=weekKey(new Date()),hc=hoursConfirmFor_(code,thisW);
- const o={name:e.name,rate:admin?null:e.rate,admin:admin,otEligible:admin?false:otEligible_(e),jobs:jobsList(),addrs:addrMap(),away:away,folders:folderMap(),open:open?{job:open.job,in:fmt(open.inT),inIso:String(open.inT),onBreak:!!ob,breakStart:ob?ob.s:'',breakMin:breakMin_(open.breaks,new Date()),breaks:open.breaks||[]}:null,weeks:list,hoursConfirm:{week:thisW,status:hc?hc.status:'',note:hc?hc.note:''},manager:!!e.manager,master:e.master===true,plan:PLAN};
+ const o={name:e.name,rate:admin?null:e.rate,admin:admin,otEligible:admin?false:otEligible_(e),jobs:jobsList(),addrs:addrMap(),away:away,folders:folderMap(),open:open?{job:open.job,in:fmt(open.inT),inIso:String(open.inT),onBreak:!!ob,breakStart:ob?ob.s:'',breakMin:breakMin_(open.breaks,new Date()),breaks:open.breaks||[]}:null,weeks:list,hoursConfirm:{week:thisW,status:hc?hc.status:'',note:hc?hc.note:''},alerts:unseenAlerts_(code),manager:!!e.manager,master:e.master===true,plan:PLAN};
  if(e.mileage){o.mileage=true;try{o.weekMileage=mileageGet(code);}catch(x){o.weekMileage={ok:false,week:weekKey(new Date()),start:null,end:null,total:null};}}
  return o;}
 
@@ -276,18 +276,19 @@ function jobNames_(){const v=mastersSheet().getDataRange().getValues(),o=[];for(
 function jobFolder_(job){const v=mastersSheet().getDataRange().getValues();for(let i=1;i<v.length;i++)if(String(v[i][0]||'').trim()===job){const id=String(v[i][1]||'').trim();if(!id)return null;try{const f=DriveApp.getFolderById(id);return f.isTrashed()?null:f;}catch(e){return null;}}return null;}
 function driveFileId_(url){const s=String(url||'');let m=s.match(/\/d\/([a-zA-Z0-9_-]+)/);if(m)return m[1];m=s.match(/[?&]id=([a-zA-Z0-9_-]+)/);return m?m[1]:'';}
 function thumbData_(file){try{const b=file&&file.getThumbnail&&file.getThumbnail();if(!b)return '';const bytes=b.getBytes();if(!bytes||bytes.length>100000)return '';return 'data:'+(b.getContentType()||'image/jpeg')+';base64,'+Utilities.base64Encode(bytes);}catch(e){return '';}}
-function shiftPublic_(r,now){const open=!r.outT;return {job:r.job,in:fmt(r.inT),out:open?'':fmt(r.outT),open:open,inIso:open?String(r.inT):'',hours:+(open?workedHours_(r.inT,now,r.breaks):Number(r.hours)||0).toFixed(2),breakMin:r.breakMin||breakMin_(r.breaks,r.outT||now),onBreak:open&&!!openBreak_(r.breaks),breaks:open?(r.breaks||[]):[],manual:r.manualFlag||!!r.note,manualReason:r.manualReason||'',manualOut:!!r.manualOut,originalIn:r.originalIn||'',originalOut:r.originalOut||'',note:r.note||''};}
+function breaksIso_(breaks){return (breaks||[]).map(function(b){return {s:String(b&&b.s||''),e:String(b&&b.e||'')};});}
+function shiftPublic_(r,now){const open=!r.outT;return {job:r.job,in:fmt(r.inT),out:open?'':fmt(r.outT),open:open,inIso:open?String(r.inT):'',hours:+(open?workedHours_(r.inT,now,r.breaks):Number(r.hours)||0).toFixed(2),breakMin:r.breakMin||breakMin_(r.breaks,r.outT||now),onBreak:open&&!!openBreak_(r.breaks),breaks:breaksIso_(r.breaks),manual:r.manualFlag||!!r.note,manualReason:r.manualReason||'',manualOut:!!r.manualOut,originalIn:r.originalIn||'',originalOut:r.originalOut||'',note:r.note||''};}
 // ===== Manager portal (read-only; only EMP entries with manager:true) =====
 function managerData(e,p){if(!e||e.manager!==true)return {error:'Not authorized'};try{return managerData_(p||{});}catch(x){return {error:'Manager error: '+x.message};}}
 function managerData_(q){
  const ss=SpreadsheetApp.getActive(),now=new Date(),cut=new Date(now.getTime()-14*864e5),thisW=weekKey(now),prevW=weekKey(new Date(now.getTime()-7*864e5));
  const tab=n=>{const t=ss.getSheetByName(n);return t?t.getDataRange().getValues().slice(1):[];},ts=v=>v instanceof Date?Utilities.formatDate(v,TZ,'yyyy-MM-dd HH:mm:ss'):String(v);
  const P=punchesAll_();
- const onNow=P.filter(r=>!r.outT).map(r=>{const ob=openBreak_(r.breaks);return {row:r.row,name:r.name,code:r.code,job:r.job,since:fmt(r.inT),inIso:String(r.inT),hours:+workedHours_(r.inT,now,r.breaks).toFixed(2),onBreak:!!ob,breakStart:ob?ob.s:'',breakMin:breakMin_(r.breaks,now),manual:r.manualFlag||!!r.note,manualReason:r.manualReason,note:r.note,originalIn:r.originalIn,originalOut:r.originalOut};});
+ const onNow=P.filter(r=>!r.outT).map(r=>{const ob=openBreak_(r.breaks);return {row:r.row,name:r.name,code:r.code,job:r.job,since:fmt(r.inT),inIso:String(r.inT),hours:+workedHours_(r.inT,now,r.breaks).toFixed(2),onBreak:!!ob,breakStart:ob?ob.s:'',breakMin:breakMin_(r.breaks,now),breaks:breaksIso_(r.breaks),manual:r.manualFlag||!!r.note,manualReason:r.manualReason,note:r.note,originalIn:r.originalIn,originalOut:r.originalOut};});
  const weeks={};P.filter(r=>r.outT).forEach(r=>{const k=weekKey(r.inT);if(k!==thisW&&k!==prevW)return;const id=r.code+'|'+k;(weeks[id]=weeks[id]||{code:r.code,week:k,hours:0}).hours+=r.hours;});
  const away=awayMap_(),pd=perDiemWeeks_(P,away);
  const totals=payCodes_().map(c=>{const x=EMP[c],elig=otEligible_(x),f=k=>{const h=(weeks[c+'|'+k]||{hours:0}).hours,p=weekPay_(h,x.rate,elig),d=perDiemOf_(pd,c,k);return {hours:+h.toFixed(2),overtime:p.overtime,pay:p.pay,perDiemDays:d.days,perDiem:d.amount};};return {code:c,name:x.name,rate:x.rate,otEligible:elig,thisWeek:f(thisW),lastWeek:f(prevW)};});
- const shifts=P.filter(r=>new Date(r.inT)>=cut).map(r=>{const emp=EMP[r.code]||{},paid=paid_(emp);return {row:r.row,note:r.note,manual:r.manualFlag||!!r.note,manualReason:r.manualReason,manualOut:!!r.manualOut,originalIn:r.originalIn,originalOut:r.originalOut,breakMin:r.breakMin||breakMin_(r.breaks,r.outT||now),onBreak:!r.outT&&!!openBreak_(r.breaks),outIso:String(r.outT||''),name:r.name,code:r.code,job:r.job,in:fmt(r.inT),inIso:String(r.inT),out:r.outT?fmt(r.outT):'',hours:+(r.outT?r.hours:workedHours_(r.inT,now,r.breaks)).toFixed(2),pay:paid?+((r.outT?r.hours:workedHours_(r.inT,now,r.breaks))*(emp.rate||0)).toFixed(2):null,photos:r.photos,folder:r.folder};}).reverse();
+ const shifts=P.filter(r=>new Date(r.inT)>=cut).map(r=>{const emp=EMP[r.code]||{},paid=paid_(emp);return {row:r.row,note:r.note,manual:r.manualFlag||!!r.note,manualReason:r.manualReason,manualOut:!!r.manualOut,originalIn:r.originalIn,originalOut:r.originalOut,breakMin:r.breakMin||breakMin_(r.breaks,r.outT||now),breaks:breaksIso_(r.breaks),onBreak:!r.outT&&!!openBreak_(r.breaks),outIso:String(r.outT||''),name:r.name,code:r.code,job:r.job,in:fmt(r.inT),inIso:String(r.inT),out:r.outT?fmt(r.outT):'',hours:+(r.outT?r.hours:workedHours_(r.inT,now,r.breaks)).toFixed(2),pay:paid?+((r.outT?r.hours:workedHours_(r.inT,now,r.breaks))*(emp.rate||0)).toFixed(2):null,photos:r.photos,folder:r.folder};}).reverse();
  const photos=[],ckMap={},t0=Date.now(),cap=()=>photos.length<200&&Date.now()-t0<8000;try{jobsList().forEach(j=>{const mf=masterFolder(j),fs=mf.getFolders();while(fs.hasNext()&&cap()){const rf=fs.next(),it=rf.getFiles();while(it.hasNext()&&Date.now()-t0<8000){const f=it.next(),d=f.getDateCreated(),nm=f.getName(),hit=ckMatchItem_(rf.getName(),nm);
   if(hit){const k=j+'|'+rf.getName();(ckMap[k]=ckMap[k]||{job:j,room:rf.getName(),got:{}}).got[hit]=1;}
   if(d>=cut&&cap())photos.push({job:j,room:rf.getName(),name:nm,url:f.getUrl(),time:Utilities.formatDate(d,TZ,'yyyy-MM-dd HH:mm'),checklist:!!hit||nm.indexOf(rf.getName()+' ')!==0});}}});}catch(x){}
@@ -298,9 +299,9 @@ function managerData_(q){
  const weeksAvail=[...new Set(P.map(r=>weekKey(r.inT)).concat([thisW]))].sort().reverse(),selW=weeksAvail.indexOf(String(q.week||''))>=0?String(q.week):thisW;
  const hcAll=hoursConfirmMap_(selW);
  const week={week:selW,list:payCodes_().map(c=>{const x=EMP[c],elig=otEligible_(x),ss=P.filter(r=>r.code===c&&weekKey(r.inT)===selW),h=ss.filter(r=>r.outT).reduce((a,r)=>a+r.hours,0),p=weekPay_(h,x.rate,elig),d=perDiemOf_(pd,c,selW),hc=hcAll[c]||{status:'',note:''};
-  return {code:c,name:x.name,rate:x.rate,otEligible:elig,hours:+h.toFixed(2),overtime:p.overtime,pay:p.pay,perDiemDays:d.days,perDiem:d.amount,hoursConfirm:hc.status||'',hoursConfirmNote:hc.note||'',shifts:ss.map(r=>({row:r.row,job:r.job,in:fmt(r.inT),out:r.outT?fmt(r.outT):'',open:!r.outT,hours:+(r.outT?r.hours:workedHours_(r.inT,now,r.breaks)).toFixed(2),breakMin:r.breakMin||breakMin_(r.breaks,r.outT||now),onBreak:!r.outT&&!!openBreak_(r.breaks),manual:r.manualFlag||!!r.note,manualReason:r.manualReason,manualOut:!!r.manualOut,originalIn:r.originalIn,originalOut:r.originalOut,note:r.note}))};})};
+  return {code:c,name:x.name,rate:x.rate,otEligible:elig,hours:+h.toFixed(2),overtime:p.overtime,pay:p.pay,perDiemDays:d.days,perDiem:d.amount,hoursConfirm:hc.status||'',hoursConfirmNote:hc.note||'',shifts:ss.map(r=>({row:r.row,job:r.job,in:fmt(r.inT),out:r.outT?fmt(r.outT):'',open:!r.outT,inIso:String(r.inT),outIso:r.outT?String(r.outT):'',hours:+(r.outT?r.hours:workedHours_(r.inT,now,r.breaks)).toFixed(2),breakMin:r.breakMin||breakMin_(r.breaks,r.outT||now),breaks:breaksIso_(r.breaks),onBreak:!r.outT&&!!openBreak_(r.breaks),manual:r.manualFlag||!!r.note,manualReason:r.manualReason,manualOut:!!r.manualOut,originalIn:r.originalIn,originalOut:r.originalOut,note:r.note}))};})};
  const perDiem=Object.keys(EMP).filter(function(c){return EMP[c].master!==true;}).map(function(c){const d=perDiemOf_(pd,c,selW);return {code:c,name:EMP[c].name,admin:EMP[c].admin===true,days:d.days,amount:d.amount};}).filter(function(x){return x.days>0;});
- return {ok:true,week:week,weeks:weeksAvail,jobs:jobsList(),addrs:addrMap(),away:away,folders:folderMap(),generated:fmt(now),thisWeek:thisW,lastWeek:prevW,onNow,totals,perDiem:perDiem,shifts,photos,checklistRooms:checklistRooms,roomDeletions:roomDelRows_(),receipts,support};}
+ return {ok:true,week:week,weeks:weeksAvail,jobs:jobsList(),addrs:addrMap(),away:away,folders:folderMap(),generated:fmt(now),thisWeek:thisW,lastWeek:prevW,onNow,totals,perDiem:perDiem,shifts,photos,checklistRooms:checklistRooms,roomDeletions:roomDelRows_(),receipts,support,alerts:recentAlerts_()};}
 // ===== Master dashboard (read-only). Only EMP entries with master:true. Never returns other people's PINs. =====
 function masterDash_(e,p){if(!e||e.master!==true)return {error:'Not authorized'};try{return p.action==='dashperson'?masterPerson_(p||{}):masterWeek_(p||{});}catch(x){return {error:'Master dashboard could not load. Try again.'};}}
 function masterWeek_(q){
@@ -316,7 +317,7 @@ function masterWeek_(q){
   const receipts=exp.filter(function(r){return r.code===c&&receiptInWeek_(r,selW);}).reduce(function(a,r){const n=Number(String(r.total==null?'':r.total).replace(/[$,\s]/g,''));return a+(isFinite(n)?n:0);},0);
   return {name:x.name,admin:admin,rate:admin?null:x.rate,otEligible:admin?false:elig,hours:+Number(h).toFixed(2),regular:pay.regular,overtime:pay.overtime,pay:pay.pay,perDiemDays:diem.days,perDiem:diem.amount,receipts:+receipts.toFixed(2),hoursConfirm:hc.status||'',hoursConfirmNote:hc.note||'',live:live,shifts:ss.map(function(r){return shiftPublic_(r,now);})};
  }).sort(function(a,b){if(a.live.long!==b.live.long)return a.live.long?-1:1;if(a.live.on!==b.live.on)return a.live.on?-1:1;return a.name<b.name?-1:a.name>b.name?1:0;});
- return {ok:true,week:selW,thisWeek:thisW,weeks:weeksAvail,jobs:jobNames_(),generated:fmt(now),people:people};}
+ return {ok:true,week:selW,thisWeek:thisW,weeks:weeksAvail,jobs:jobNames_(),generated:fmt(now),people:people,alerts:recentAlerts_()};}
 function masterPerson_(q){
  const now=new Date(),thisW=weekKey(now),name=String(q.person||'').trim(),hit=Object.keys(EMP).filter(function(c){return EMP[c].name===name&&EMP[c].master!==true;})[0];
  if(!hit)return {error:'Employee not found'};
@@ -418,9 +419,27 @@ function delRoom_(p,e){try{
  roomDelSheet_().appendRow([Utilities.formatDate(new Date(),TZ,'yyyy-MM-dd HH:mm:ss'),pinW_(p.code),e.name,job,label,n]);
  return {ok:true,deleted:true,job:job,label:label,folder:label,photos:n};
 }catch(x){return {error:'Could not delete that room. '+(x&&x.message?x.message:x)};}}
-// ===== Manager hour fixes (manager only). Never sends clock emails, never deletes rows. Column I (note) marks manual/edited rows. =====
+// ===== Manager hour fixes (manager, admin, or Master). Never sends clock emails, never deletes rows. Column I (note) marks manual/edited rows. =====
 function mgrTime_(d,t){if(!/^\d{4}-\d{2}-\d{2}$/.test(String(d||''))||!/^\d{1,2}:\d{2}$/.test(String(t||'')))return null;const x=Utilities.parseDate(d+' '+t,TZ,'yyyy-MM-dd HH:mm');return isNaN(x)?null:x;}
-function mgrHours(p,e){if(!e||e.manager!==true)return {error:'Not authorized'};const op=p.op,w=EMP[p.emp];if(!w)return {error:'Pick an employee'};
+function canMgr_(e){return !!(e&&(e.manager===true||e.admin===true||e.master===true));}
+function breakInstant_(v){if(v==null)return null;const s=String(v).trim();if(!s)return null;const m=s.match(/^(\d{4}-\d{2}-\d{2})[ T](\d{1,2}:\d{2})/);if(m)return mgrTime_(m[1],m[2].length===4?'0'+m[2]:m[2]);const d=new Date(s);return isNaN(d.getTime())?null:d;}
+function breakLabel_(breaks){if(!breaks||!breaks.length)return 'no breaks';return breaks.map(function(b){return fmt(b.s)+(b.e?' to '+fmt(b.e):' (open)');}).join('; ');}
+function mgrBreaks_(raw,inD,outD,openShift){if(raw==null)return {keep:true};if(!Array.isArray(raw))return {error:'Breaks must be a list'};
+ const parsed=[];
+ for(let i=0;i<raw.length;i++){const b=raw[i]||{},s=breakInstant_(b.s),empty=b.e==null||String(b.e).trim()==='';const e=empty?null:breakInstant_(b.e);
+  if(!s)return {error:'Enter a valid break start'};
+  const last=i===raw.length-1;
+  if(empty){if(!(openShift&&last))return {error:'Each break needs an end'};if(s>new Date())return {error:'An open break can’t start in the future'};}
+  else if(!e||e.getTime()<=s.getTime())return {error:'Break end must be after break start'};
+  if(s.getTime()<inD.getTime())return {error:'A break starts before the shift'};
+  if(outD){if(s.getTime()>=outD.getTime())return {error:'A break starts after the shift ends'};if(e&&e.getTime()>outD.getTime())return {error:'A break ends after the shift'};}
+  else if(e&&e.getTime()>Date.now()+5*6e4)return {error:'Break end can’t be in the future'};
+  parsed.push({s:s.toISOString(),e:e?e.toISOString():'',ms:s.getTime(),me:e?e.getTime():0});}
+ parsed.sort(function(a,b){return a.ms-b.ms;});
+ for(let i=0;i<parsed.length;i++){if(!parsed[i].e&&i!==parsed.length-1)return {error:'Only the last break can still be open'};
+  if(i&&parsed[i-1].me&&parsed[i].ms<parsed[i-1].me)return {error:'Breaks overlap'};}
+ return {breaks:parsed.map(function(b){return {s:b.s,e:b.e};})};}
+function mgrHours(p,e){if(!canMgr_(e))return {error:'Not authorized'};const op=p.op,w=EMP[p.emp];if(!w)return {error:'Pick an employee'};
  const why=String(p.reason||'').replace(/\s+/g,' ').trim().slice(0,200);if(!why)return {error:'Enter a reason'};
  const s=sh();if(String(s.getRange(1,9).getValue())!=='note')s.getRange(1,9).setValue('note');
  const stamp=Utilities.formatDate(new Date(),TZ,'yyyy-MM-dd h:mm a')+' ET',all=rows(p.emp);
@@ -430,11 +449,20 @@ function mgrHours(p,e){if(!e||e.manager!==true)return {error:'Not authorized'};c
   const er=chk(a,b,0);if(er)return {error:er};s.appendRow([pinW_(p.emp),w.name,p.job,a.toISOString(),b.toISOString(),((b-a)/36e5).toFixed(4),'','','Manual: added by '+e.name+' '+stamp+' - '+why]);return {ok:true};}
  const r=all.find(x=>x.row===Number(p.row)&&String(x.inT)===String(p.inIso));if(!r)return {error:'That shift changed. Refresh and try again.'};
  if(op==='close'){if(r.outT)return {error:'That shift is already clocked out. Refresh.'};const a=new Date(r.inT),b=mgrTime_(p.outDate,p.outTime);const er=chk(a,b,r.row);if(er)return {error:er};
-  const br=r.breaks||[],ob=openBreak_(br);if(ob)ob.e=b.toISOString();const hrs=workedHours_(a,b,br);
-  s.getRange(r.row,5,1,2).setValues([[b.toISOString(),hrs.toFixed(4)]]);s.getRange(r.row,9).setValue((r.note?r.note+' | ':'')+'Clock-out set by '+e.name+' '+stamp+' - '+why);
-  if(br.length){punchExtraCols_();s.getRange(r.row,16,1,2).setValues([[JSON.stringify(br),breakMin_(br,b)]]); }return {ok:true};}
+  let br=r.breaks||[];const sent=Object.prototype.hasOwnProperty.call(p,'breaks');
+  if(sent){const pb=mgrBreaks_(p.breaks,a,b,true);if(pb.error)return {error:pb.error};br=pb.breaks||[];if(br.length&&!br[br.length-1].e)br[br.length-1].e=b.toISOString();}
+  else{const ob=openBreak_(br);if(ob)ob.e=b.toISOString();}
+  const hrs=workedHours_(a,b,br);
+  s.getRange(r.row,5,1,2).setValues([[b.toISOString(),hrs.toFixed(4)]]);
+  s.getRange(r.row,9).setValue((r.note?r.note+' | ':'')+'Clock-out set by '+e.name+' '+stamp+' - '+why+(sent?' | Breaks were '+breakLabel_(r.breaks):''));
+  if(br.length||sent)saveBreaks_(r.row,br,b);return {ok:true};}
  if(op==='edit'){if(!r.outT)return {error:'Use Fix open shift for someone still clocked in'};const a=mgrTime_(p.date,p.inTime),b=mgrTime_(p.outDate||p.date,p.outTime);const er=chk(a,b,r.row);if(er)return {error:er};
-  s.getRange(r.row,4,1,3).setValues([[a.toISOString(),b.toISOString(),workedHours_(a,b,r.breaks||[]).toFixed(4)]]);s.getRange(r.row,9).setValue((r.note?r.note+' | ':'')+'Edited by '+e.name+' '+stamp+' (was '+fmt(r.inT)+' to '+fmt(r.outT)+') - '+why);return {ok:true};}
+  let br=r.breaks||[];const sent=Object.prototype.hasOwnProperty.call(p,'breaks');
+  if(sent){const pb=mgrBreaks_(p.breaks,a,b,false);if(pb.error)return {error:pb.error};br=pb.breaks||[];}
+  const hrs=workedHours_(a,b,br);
+  s.getRange(r.row,4,1,3).setValues([[a.toISOString(),b.toISOString(),hrs.toFixed(4)]]);
+  s.getRange(r.row,9).setValue((r.note?r.note+' | ':'')+'Edited by '+e.name+' '+stamp+' (was '+fmt(r.inT)+' to '+fmt(r.outT)+') - '+why+(sent?' | Breaks were '+breakLabel_(r.breaks):''));
+  if(sent)saveBreaks_(r.row,br,b);return {ok:true};}
  return {error:'Unknown action'};}
 // ===== Employee manual clock in / manual shift. Code.gs v42. No 24-hour lookback; weekKey(inT) places hours in the week of time in.
 // Columns after note: J manual, K manual_reason, L submitted_at, M manual_out (yes when time out was typed).
@@ -679,12 +707,37 @@ function confirmHours_(e,p){if(!e||e.master===true)return {error:'Not authorized
  s.appendRow([Utilities.formatDate(new Date(),TZ,'yyyy-MM-dd HH:mm:ss'),pinW_(code),e.name,week,status,hours,note]);
  s.getRange(s.getLastRow(),4).setNumberFormat('@').setValue(week);
  return {ok:true,hoursConfirm:{week:week,status:status,note:note,hours:hours}};}
+function alertSheet_(){const ss=SpreadsheetApp.getActive();let s=ss.getSheetByName('Alerts');
+ if(!s){s=ss.insertSheet('Alerts');s.appendRow(['code','name','message','created_by','created_at','seen_at']);s.setFrozenRows(1);}return s;}
+function alertStamp_(v){return v instanceof Date?Utilities.formatDate(v,TZ,'yyyy-MM-dd HH:mm:ss'):String(v||'');}
+function alertRows_(){const s=SpreadsheetApp.getActive().getSheetByName('Alerts');if(!s||s.getLastRow()<2)return [];
+ return s.getRange(2,1,s.getLastRow()-1,6).getValues().map(function(r,i){return {row:i+2,code:pin_(r[0]),name:String(r[1]||''),message:String(r[2]||''),from:String(r[3]||''),created:alertStamp_(r[4]),seen:String(r[5]||'').trim()!==''};}).filter(function(a){return a.message;});}
+function unseenAlerts_(code){return alertRows_().filter(function(a){return a.code===pin_(code)&&!a.seen;}).map(function(a){return {id:a.row,message:a.message,from:a.from,created:a.created};});}
+function recentAlerts_(){const a=alertRows_();return a.slice(Math.max(0,a.length-40)).reverse().map(function(x){return {id:x.row,name:x.name,message:x.message,from:x.from,created:x.created,seen:x.seen};});}
+function sendAlert_(e,p){if(!canMgr_(e))return {error:'Not authorized'};
+ const msg=String(p.message||'').replace(/[\u0000-\u001f]/g,' ').replace(/\s+/g,' ').trim();
+ if(!msg)return {error:'Enter a message'};if(msg.length>500)return {error:'Message must be 500 characters or less'};
+ let target=null;
+ if(p.emp){const c=pin_(p.emp);if(EMP[c]&&EMP[c].master!==true)target={code:c,e:EMP[c]};}
+ if(!target&&p.name){const n=String(p.name).trim().toLowerCase(),hits=Object.keys(EMP).filter(function(c){return EMP[c].master!==true&&String(EMP[c].name||'').toLowerCase()===n;});
+  if(hits.length>1)return {error:'More than one employee has that name'};if(hits.length===1)target={code:hits[0],e:EMP[hits[0]]};}
+ if(!target)return {error:'Pick an employee'};
+ const s=alertSheet_(),created=Utilities.formatDate(new Date(),TZ,'yyyy-MM-dd HH:mm:ss');
+ s.appendRow([pinW_(target.code),target.e.name,msg.slice(0,500),e.name,created,'']);
+ return {ok:true,alert:{id:s.getLastRow(),name:target.e.name,message:msg.slice(0,500),from:e.name,created:created,seen:false}};}
+function dismissAlert_(e,p){if(!e)return {error:'Not authorized'};const s=SpreadsheetApp.getActive().getSheetByName('Alerts'),row=Number(p.id);
+ if(!s||!(row>=2)||row>s.getLastRow())return {error:'That message was not found'};
+ if(pin_(s.getRange(row,1).getValue())!==pin_(p.code))return {error:'Not authorized'};
+ if(!String(s.getRange(row,6).getValue()||'').trim())s.getRange(row,6).setValue(Utilities.formatDate(new Date(),TZ,'yyyy-MM-dd HH:mm:ss'));
+ return {ok:true};}
 function out(o){return ContentService.createTextOutput(JSON.stringify(o)).setMimeType(ContentService.MimeType.JSON);}
 function doPost(ev){try{migratePins20261125();}catch(err){return out({error:'PIN update did not finish. Try again.'});}let lock=null;try{
  const p=JSON.parse(ev.postData.contents),e=EMP[p.code];if(!e)return out({error:'Invalid code'});
  if(p.action==='dash'||p.action==='dashperson')return out(masterDash_(e,p));// master dashboard: read-only, server-side master check
  if(p.action==='myreceipts')return out(myReceipts_(e,p));// own receipts only; not used by clock in/out
  if(p.action==='confirmhours'){lock=LockService.getScriptLock();lock.waitLock(20000);return out(confirmHours_(e,p));}
+ if(p.action==='sendalert'){lock=LockService.getScriptLock();lock.waitLock(20000);return out(sendAlert_(e,p));}
+ if(p.action==='dismissalert'){lock=LockService.getScriptLock();lock.waitLock(20000);return out(dismissAlert_(e,p));}
  if(p.action==='receiptimg')return out(receiptImg_(e,p));// own receipt, or any for a manager or the Master login
  if(p.action==='editreceipt'){lock=LockService.getScriptLock();lock.waitLock(20000);return out(editReceipt_(e,p));}
  if(p.action==='lockreceipts'){lock=LockService.getScriptLock();lock.waitLock(30000);return out(lockReceipts(e));}
