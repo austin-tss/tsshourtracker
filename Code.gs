@@ -1,4 +1,4 @@
-// TSShourtracker backend: Google Apps Script bound to a Google Sheet. Code.gs v58.
+// TSShourtracker backend: Google Apps Script bound to a Google Sheet. Code.gs v59.
 // Deploy > New deployment > Web app, Execute as: Me, Access: Anyone. Paste the /exec URL into index.html (API const).
 const TZ='America/New_York';
 // Clock in/out mail always goes here. EMP to/cc must not send anywhere else.
@@ -12,10 +12,7 @@ const EMP={
  '2451':{name:'Paul Sorenson',email:'paulsor3@gmail.com',rate:30,otEligible:true,to:CLOCK_TO,cc:'',weekReport:true,shiftPay:true},
  '2525':{name:'Taylor',email:'taylor@techsourcedsolutions.com',rate:30,otEligible:true,manager:true,to:CLOCK_TO,cc:'',weekReport:true,shiftPay:true,mileage:true},
  '4821':{name:'Austin Stinson',email:'austin@techsourcedsolutions.com',manager:true,admin:true,to:CLOCK_TO,cc:'',weekReport:false,shiftPay:false},
- '4008':{name:'Mike Roberts',email:'Mike.Roberts@audioenhancement.com',rate:30,otEligible:true,to:CLOCK_TO,cc:'',weekReport:true,shiftPay:true},
- '4975':{name:'Neelam',email:'ndeyoung50@outlook.com',rate:30,otEligible:true,to:CLOCK_TO,cc:'',weekReport:true,shiftPay:true},
  '6103':{name:'Parker Bonn',email:'parkerjbonn@gmail.com',rate:25,otEligible:true,to:CLOCK_TO,cc:'',weekReport:true,shiftPay:true},
- '5497':{name:'Callie Lassiter',rate:30,otEligible:true,to:CLOCK_TO,cc:'',weekReport:true,shiftPay:true},
  '1251':{name:'Tyler Jordan',rate:27.5,otEligible:true,to:CLOCK_TO,cc:'',weekReport:true,shiftPay:true},
  '8883':{name:'Kyle McAllister',rate:28,otEligible:true,to:CLOCK_TO,cc:'',weekReport:true,shiftPay:true},
  '4118':{name:'Joe Miller',rate:27.5,otEligible:true,to:CLOCK_TO,cc:'',weekReport:true,shiftPay:true},
@@ -883,7 +880,7 @@ function migratePins20261102(){var M={'1234':'9914','5917':'1541'},ss=Spreadshee
 function migratePins20261125(){
  var KEY='PIN_MIGRATE_20261125',pr=PropertiesService.getScriptProperties();
  if(pr.getProperty(KEY)==='1')return {ok:true,skipped:true};
- var M={'2647':'8654','9914':'2451','0123':'4008','4826':'4975','1541':'6103','2812':'5497','1853':'1251','4099':'8883','2565':'4118','6154':'3547','0231':'3783','5710':'4875','0027':'5900','6213':'4441'};
+ var M={'2647':'8654','9914':'2451','1541':'6103','1853':'1251','4099':'8883','2565':'4118','6154':'3547','0231':'3783','5710':'4875','0027':'5900','6213':'4441'};
  var lock=LockService.getScriptLock();lock.waitLock(30000);
  try{
   if(pr.getProperty(KEY)==='1')return {ok:true,skipped:true};
