@@ -1,6 +1,6 @@
 <!doctype html><html lang="en"><head>
 <meta http-equiv="Cache-Control" content="no-cache"><meta http-equiv="Pragma" content="no-cache"><meta charset="utf-8">
-<meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover"><meta name="color-scheme" content="dark"><meta name="theme-color" content="#0b1220">
+<meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover"><meta name="color-scheme" content="dark"><meta name="theme-color" content="#0b1220"><link rel="manifest" href="manifest.json"><link rel="apple-touch-icon" href="apple-touch-icon.png"><meta name="apple-mobile-web-app-capable" content="yes"><meta name="mobile-web-app-capable" content="yes"><meta name="apple-mobile-web-app-status-bar-style" content="black-translucent"><meta name="apple-mobile-web-app-title" content="TSS Hours">
 <title>TSShourtracker</title>
 <style>
 :root{--bg:#0b1220;--card:#111a2e;--ink:#e5e7eb;--mute:#94a3b8;--line:#263247;--brand:#3b82f6;--brand2:#6366f1;--ok:#059669;--bad:#f87171;--r:20px;--sh:0 1px 2px rgba(0,0,0,.35),0 8px 24px rgba(0,0,0,.35)}
@@ -81,7 +81,7 @@ body.wide main{max-width:720px}
 <main id="m"></main><div id="ldov" role="status" aria-live="polite" style="display:none;position:fixed;inset:0;z-index:999;background:rgba(8,12,22,.94);backdrop-filter:blur(3px);flex-direction:column;align-items:center;justify-content:center;gap:16px;color:var(--ink);font:700 20px var(--f)"><span class="spin dk" style="width:46px;height:46px;border-width:4px"></span><span>Loading…</span></div><div id="toast"></div>
 <script>
 // ===== App version: bump on every release; open pages auto-reload when a newer one is live =====
-const APP_V='74';
+const APP_V='75';
 async function vCheck(){try{if(uploading||man||(typeof dashBusy!=='undefined'&&dashBusy)||(typeof myRcBusy!=='undefined'&&myRcBusy)||(typeof adj!=='undefined'&&adj)||(typeof ed!=='undefined'&&ed)||(typeof ck!=='undefined'&&ck.busy)||(typeof rcBusy!=='undefined'&&rcBusy)||(typeof rcPend!=='undefined'&&rcPend)||(typeof mi!=='undefined'&&mi&&(mi.busy||mi.dirty)))return;const t=await (await fetch(location.pathname+'?cb='+Date.now(),{cache:'no-store'})).text(),v=(t.match(/APP_V='(\d+)'/)||[])[1];
  if(v&&v!==APP_V)location.replace(location.pathname+'?v='+v);}catch(e){}}
 addEventListener('load',vCheck);document.addEventListener('visibilitychange',()=>{if(!document.hidden)vCheck()});addEventListener('pageshow',e=>{if(e.persisted)vCheck()});
@@ -124,6 +124,36 @@ function toast(t,err){const e=$('toast');e.textContent=t;e.className='on'+(err?'
 async function call(body,ms){if(MOCK){const j=mock(body);if(j&&j.error)throw Error(j.error);return j;}const ac=new AbortController(),t=setTimeout(()=>ac.abort(),ms||45000);let r;
  try{r=await fetch(API,{method:'POST',body:JSON.stringify(body),signal:ac.signal});}catch(e){throw Error(e.name==='AbortError'?'Timed out — weak signal or server busy. Try again.':'No connection. Check signal and try again.');}finally{clearTimeout(t);}
  let j;try{j=await r.json();}catch(e){throw Error('Server error ('+r.status+'). Try again.');}if(j.error)throw Error(j.error);return j;}
+// ===== Push notifications (tss-push Worker; no Apps Script change) =====
+const PUSH_API='https://tss-push.vnxt.app';let pushBusy=false,pushSynced='';
+function pushIOS(){return /iPad|iPhone|iPod/.test(navigator.userAgent)||(navigator.platform==='MacIntel'&&navigator.maxTouchPoints>1);}
+function pushStandalone(){try{return matchMedia('(display-mode: standalone)').matches||navigator.standalone===true;}catch(e){return false;}}
+function pushOk(){return 'serviceWorker' in navigator&&'PushManager' in window&&'Notification' in window;}
+function pushKey(s){s=s.replace(/-/g,'+').replace(/_/g,'/');while(s.length%4)s+='=';const b=atob(s);return Uint8Array.from(b,c=>c.charCodeAt(0));}
+function pushReg(){return Promise.race([navigator.serviceWorker.register('sw.js').then(()=>navigator.serviceWorker.ready),new Promise((_,j)=>setTimeout(()=>j(Error('Notifications could not start. Try again.')),10000))]);}
+async function pushSend(sub){const r=await fetch(PUSH_API+'/subscribe',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({code,subscription:sub.toJSON()})});let j={};try{j=await r.json();}catch(e){}if(!r.ok||!j.ok)throw Error(j.error||'Could not turn on notifications. Try again.');pushSynced=code;}
+function pushCard(msg){return '<div class="card" style="padding:14px 16px"><div class="row" style="align-items:flex-start;gap:10px"><div class="mute" style="font-size:14px">🔔 '+msg+'</div><button class="link" style="padding:0 4px;font-size:12px;white-space:nowrap" onclick="pushNo()">Not now</button></div></div>';}
+async function pushPaint(){try{if(!$('pushbox')||MOCK||!S||S.master)return;
+ let st='off';
+ if(pushIOS()&&!pushStandalone())st='ios';
+ else if(!pushOk()){$('pushbox').innerHTML='';return;}
+ else if(Notification.permission==='denied')st='denied';
+ else if(Notification.permission==='granted'){try{const reg=await navigator.serviceWorker.getRegistration();const sub=reg&&await reg.pushManager.getSubscription();if(sub){st='on';if(pushSynced!==code)pushSend(sub).catch(()=>{});}}catch(e){}}
+ const el=$('pushbox');if(!el)return;
+ if(st==='on')el.innerHTML='<div class="mute" style="text-align:center;font-size:13px;margin:-2px 0 12px">🔔 Notifications on</div>';
+ else if(localStorage.pushHide==='1')el.innerHTML='';
+ else if(st==='ios')el.innerHTML=pushCard('Tap Share, then Add to Home Screen, then open it from your home screen to turn on notifications.');
+ else if(st==='denied')el.innerHTML=pushCard('Notifications are blocked for this app. Turn them on in your phone or browser settings.');
+ else el.innerHTML='<div class="card" style="padding:14px 16px"><button class="big" id="pushbtn" style="height:52px;font-size:16px;background:#1a2438;border:1px solid #3b4590;box-shadow:none" onclick="pushOn()" '+(pushBusy?'disabled':'')+'>'+(pushBusy?'<span class="spin"></span>':'<span style="color:#93c5fd">🔔 Turn on notifications</span>')+'</button><div class="row mute" style="font-size:12px;margin-top:8px"><span>Hours reminders and alerts on this phone.</span><button class="link" style="padding:0 4px;font-size:12px" onclick="pushNo()">Not now</button></div></div>';
+}catch(e){}}
+function pushNo(){try{localStorage.pushHide='1';}catch(e){}pushPaint();}
+async function pushOn(){if(pushBusy)return;pushBusy=true;
+ try{const perm=await Notification.requestPermission();pushPaint();if(perm!=='granted')throw Error(perm==='denied'?'Notifications were blocked. Turn them on in Settings.':'Notifications were not turned on.');
+  const reg=await pushReg();let sub=await reg.pushManager.getSubscription();
+  if(!sub){const k=await (await fetch(PUSH_API+'/vapid-public')).json();sub=await reg.pushManager.subscribe({userVisibleOnly:true,applicationServerKey:pushKey(k.key)});}
+  await pushSend(sub);pushBusy=false;pushPaint();toast('Notifications on');}
+ catch(e){pushBusy=false;pushPaint();toast((e&&e.message)||'Could not turn on notifications.',1);}}
+if('serviceWorker' in navigator&&!MOCK)navigator.serviceWorker.register('sw.js').catch(()=>{});
 const MOCK_EMP={'8654':{name:'William Griffin',mileage:true},'2525':{name:'Taylor',mileage:true,manager:true},'4821':{name:'Austin Stinson',manager:true,admin:true},'2451':{name:'Paul Sorenson'},'1251':{name:'Tyler Jordan',rate:27.5,otEligible:true,hours:46},'8883':{name:'Kyle McAllister',rate:28,otEligible:true,hours:42},'4118':{name:'Joe Miller',rate:27.5,otEligible:true,hours:50},'3547':{name:'Lee Ellis',rate:35,otEligible:false,hours:46},'4875':{name:'Stratton Ponder',rate:22,otEligible:false,hours:46},'3783':{name:'Austyn Roach',rate:25,otEligible:false,hours:46},'5900':{name:'Trent Phillips',rate:30,otEligible:true,hours:46},'4441':{name:'Blake Noblin',rate:20,otEligible:false,hours:46},'7340':{name:'Master',master:true}};
 let mockJobs=['WT Moore','Ruediger','Legacy ECHS (TX)','TSS','Godby'],mockMiles={},mockOpen=null,mockShifts=[],mockCk={},mockDels=[],mockRooms={'WT Moore':['101','102','204','~MDF Closet']},mockRemoved={},mockDriveFail='',mockAdjusted=null,mockAway={'WT Moore':false,'Ruediger':false,'TSS':false,'Legacy ECHS (TX)':true,'Godby':false},mockHist={row:9,job:'WT Moore',in:'Fri Oct 23, 7:00 AM ET',out:'Fri Oct 23, 3:30 PM ET',hours:8.5,inIso:'2026-10-23T11:00:00.000Z',outIso:'2026-10-23T19:30:00.000Z',inMs:Date.parse('2026-10-23T11:00:00.000Z'),outMs:Date.parse('2026-10-23T19:30:00.000Z'),perDiemDays:0,perDiem:0};try{mockMiles=JSON.parse(sessionStorage.tssMockMiles||'{}');}catch(e){}
 const LEGACY_SEED=['102','103','104','105','106','107','108','109','110','116'];
@@ -279,12 +309,13 @@ function render(){readManual();readAdjust();readEdit();clearInterval(tick);
   <button class="big out" id="pb" onclick="punch()">Clock out</button><button type="button" class="big" id="brk" style="margin-top:10px;background:#1a2438;color:#fbbf24;border:1px solid #5a4316" onclick="toggleBreak()">${S.open.onBreak?'End break':'Start break'}</button>${adjustBox()}</div><div class="card" id="rooms">${roomsHtml(null,'',[])}</div>`;}
  else{adj=null;if(!job||S.jobs.indexOf(job)<0)job=S.jobs[0];h+=`<div class="mute" style="margin-top:14px">Choose your school</div>${schoolPicker()}
   <button class="big in" id="pb" onclick="punch()" ${man&&man.busy?'disabled':''}>Clock in</button>${manualBox()}</div>`;}
+ h+='<div id="pushbox"></div>';
  const hrs=w?w.hours:0,pct=Math.min(100,hrs/40*100),otOn=S.otEligible!==false;
  h+=S.admin?`<div class="card"><div class="row"><h2 style="font-size:17px">This week</h2><span class="mute">Sun–Sat</span></div><div class="stats"><div class="stat"><b>${hrs.toFixed(1)}</b><small>hours</small></div></div><div class="mute" style="margin-top:6px;font-size:13px">Test punches are not included in payroll.</div></div>`:`<div class="card"><div class="row"><h2 style="font-size:17px">This week</h2><span class="mute">Sun–Sat</span></div><div class="stats"><div class="stat"><b>${hrs.toFixed(1)}</b><small>hours</small></div><div class="stat"><b>${(w?w.overtime:0).toFixed(1)}</b><small>overtime</small></div><div class="stat"><b>$${(w?w.pay:0).toFixed(0)}</b><small>gross pay</small></div></div>
  <div class="bar ${otOn&&hrs>40?'ot':''}"><i style="width:0" data-w="${pct}"></i></div><div class="row mute" style="margin-top:6px;font-size:13px"><span>${otOn?(hrs>=40?'Overtime pays 1.5× now':(40-hrs).toFixed(1)+' h to overtime'):'Straight time (no OT premium)'}</span><span>40 h</span></div></div>`;
  h+=`<button class="big" style="margin-top:0;height:52px;font-size:16px;background:var(--card);border:1px solid #3b4590;box-shadow:var(--sh)" onclick="tab='myrc';render();scrollTo(0,0)"><span style="color:#93c5fd">🧾 My receipts ›</span></button>`;
  if(S.weeks.length)h+=`<div class="card"><details ${ed?'open':''}><summary class="row">History <span class="mute">${S.weeks.length} week${S.weeks.length>1?'s':''} ▾</span></summary>${S.weeks.map(x=>`<div style="margin-top:14px"><div class="row"><b>Week of ${x.week}</b><span style="text-align:right">${S.admin?'':`<b>$${x.pay.toFixed(2)}</b>`}</span></div><div class="mute" style="font-size:13px">${S.admin?x.hours+' h':x.hours+' h · reg '+x.regular+' · OT '+x.overtime}</div>${(x.shifts||[]).map(histShift).join('')}</div>`).join('')}</details></div>`;
- m.innerHTML=h;requestAnimationFrame(()=>document.querySelectorAll('.bar i').forEach(b=>b.style.width=b.dataset.w+'%'));
+ m.innerHTML=h;pushPaint();requestAnimationFrame(()=>document.querySelectorAll('.bar i').forEach(b=>b.style.width=b.dataset.w+'%'));
  if(S.open){const t0=new Date(S.open.inIso).getTime(),breaks=S.open.breaks||[],onB=!!S.open.onBreak,b0=S.open.breakStart?new Date(S.open.breakStart).getTime():0,f=()=>{const e=$('tm');if(!e)return;const now=Date.now();if(onB&&b0){e.textContent=fmtT(now-b0);return;}let br=0;breaks.forEach(x=>{const s=new Date(x.s).getTime(),en=x.e?new Date(x.e).getTime():now;if(s&&en>s)br+=en-s;});e.textContent=fmtT(Math.max(0,now-t0-br));};f();tick=setInterval(f,1000);renderRooms();startRoomPoll();}else if(roomPoll){clearInterval(roomPoll);roomPoll=null;}}
 let brkBusy=false;
 async function toggleBreak(){if(brkBusy||!S||!S.open)return;const ending=!!S.open.onBreak;brkBusy=true;const b=$('brk');if(b){b.disabled=true;b.innerHTML='<span class="spin"></span>';}
