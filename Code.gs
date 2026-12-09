@@ -27,7 +27,7 @@ const EMP={
  '3520':{name:'Caleb Wiesing',rate:22,otEligible:false,to:CLOCK_TO,cc:'',weekReport:true,shiftPay:true},
  '2460':{name:'Marcus Carabello',rate:35,otEligible:false,to:CLOCK_TO,cc:'',weekReport:true,shiftPay:true},
  '3908':{name:'David Dunn',rate:25,otEligible:false,to:CLOCK_TO,cc:'',weekReport:true,shiftPay:true},
- '7340':{name:'Master',master:true,to:CLOCK_TO,cc:'',weekReport:false,shiftPay:false}};
+ '7340':{name:'Tech Sourced Solutions',master:true,to:CLOCK_TO,cc:'',weekReport:false,shiftPay:false}};
 // Missing otEligible counts as eligible so older rows keep 1.5x over 40 hours.
 function otEligible_(e){return !e||e.otEligible!==false;}
 function paid_(e){return !e||(e.admin!==true&&e.master!==true);}
