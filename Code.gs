@@ -108,7 +108,7 @@ function summary(code){const e=EMP[code],rs=rows(code),weeks={},admin=e.admin===
  const showDiem=e.manager===true,list=Object.values(weeks).sort((a,b)=>a.week<b.week?1:-1).map(w=>{const diem=perDiemOf_(pd,code,w.week);if(admin){const h=+Number(w.hours).toFixed(2);const row={...w,hours:h,regular:h,overtime:0,pay:0};if(showDiem){row.perDiemDays=diem.days;row.perDiem=diem.amount;}return row;}const p=weekPay_(w.hours,e.rate,otEligible_(e));
   const row={...w,hours:+w.hours.toFixed(2),regular:p.regular,overtime:p.overtime,pay:p.pay};if(showDiem){row.perDiemDays=diem.days;row.perDiem=diem.amount;}return row;});
  const open=rs.find(r=>!r.outT),ob=open?openBreak_(open.breaks):null;const thisW=weekKey(new Date()),prevW=addDaysYmd_(thisW,-7),hc=hoursConfirmFor_(code,thisW),hp=hoursConfirmFor_(code,prevW);
- const o={name:e.name,rate:admin?null:e.rate,admin:admin,otEligible:admin?false:otEligible_(e),jobs:jobsList(),addrs:addrMap(),away:away,folders:folderMap(),open:open?{job:open.job,in:fmt(open.inT),inIso:String(open.inT),onBreak:!!ob,breakStart:ob?ob.s:'',breakMin:breakMin_(open.breaks,new Date()),breaks:open.breaks||[]}:null,weeks:list,hoursConfirm:{week:thisW,status:hc?hc.status:'',note:hc?hc.note:''},hoursConfirmPrev:{week:prevW,status:hp?hp.status:'',note:hp?hp.note:''},alerts:unseenAlerts_(code),manager:!!e.manager,master:e.master===true,plan:PLAN};
+ const o={name:e.name,rate:admin?null:e.rate,admin:admin,otEligible:admin?false:otEligible_(e),jobs:jobsList(),addrs:addrMap(),away:away,folders:folderMap(),open:open?{row:open.row,job:open.job,in:fmt(open.inT),inIso:String(open.inT),onBreak:!!ob,breakStart:ob?ob.s:'',breakMin:breakMin_(open.breaks,new Date()),breaks:open.breaks||[]}:null,weeks:list,hoursConfirm:{week:thisW,status:hc?hc.status:'',note:hc?hc.note:''},hoursConfirmPrev:{week:prevW,status:hp?hp.status:'',note:hp?hp.note:''},alerts:unseenAlerts_(code),manager:!!e.manager,master:e.master===true,plan:PLAN};
  if(e.mileage){o.mileage=true;try{o.weekMileage=mileageGet(code);}catch(x){o.weekMileage={ok:false,week:weekKey(new Date()),start:null,end:null,total:null};}}
  return o;}
 
@@ -275,7 +275,7 @@ function jobFolder_(job){const v=mastersSheet().getDataRange().getValues();for(l
 function driveFileId_(url){const s=String(url||'');let m=s.match(/\/d\/([a-zA-Z0-9_-]+)/);if(m)return m[1];m=s.match(/[?&]id=([a-zA-Z0-9_-]+)/);return m?m[1]:'';}
 function thumbData_(file){try{const b=file&&file.getThumbnail&&file.getThumbnail();if(!b)return '';const bytes=b.getBytes();if(!bytes||bytes.length>100000)return '';return 'data:'+(b.getContentType()||'image/jpeg')+';base64,'+Utilities.base64Encode(bytes);}catch(e){return '';}}
 function breaksIso_(breaks){return (breaks||[]).map(function(b){return {s:String(b&&b.s||''),e:String(b&&b.e||'')};});}
-function shiftPublic_(r,now){const open=!r.outT;return {job:r.job,in:fmt(r.inT),out:open?'':fmt(r.outT),open:open,inIso:open?String(r.inT):'',hours:+(open?workedHours_(r.inT,now,r.breaks):Number(r.hours)||0).toFixed(2),breakMin:r.breakMin||breakMin_(r.breaks,r.outT||now),onBreak:open&&!!openBreak_(r.breaks),breaks:breaksIso_(r.breaks),manual:r.manualFlag||!!r.note,manualReason:r.manualReason||'',manualOut:!!r.manualOut,originalIn:r.originalIn||'',originalOut:r.originalOut||'',note:r.note||''};}
+function shiftPublic_(r,now){const open=!r.outT;return {row:r.row,startIso:String(r.inT),endIso:open?'':String(r.outT),job:r.job,in:fmt(r.inT),out:open?'':fmt(r.outT),open:open,inIso:open?String(r.inT):'',hours:+(open?workedHours_(r.inT,now,r.breaks):Number(r.hours)||0).toFixed(2),breakMin:r.breakMin||breakMin_(r.breaks,r.outT||now),onBreak:open&&!!openBreak_(r.breaks),breaks:breaksIso_(r.breaks),manual:r.manualFlag||!!r.note,manualReason:r.manualReason||'',manualOut:!!r.manualOut,originalIn:r.originalIn||'',originalOut:r.originalOut||'',note:r.note||''};}
 // ===== Manager portal (read-only; only EMP entries with manager:true) =====
 function managerData(e,p){if(!e||e.manager!==true)return {error:'Not authorized'};try{return managerData_(p||{});}catch(x){return {error:'Manager error: '+x.message};}}
 function managerData_(q){
@@ -299,7 +299,7 @@ function managerData_(q){
  const week={week:selW,list:payCodes_().map(c=>{const x=EMP[c],elig=otEligible_(x),ss=P.filter(r=>r.code===c&&weekKey(r.inT)===selW),h=ss.filter(r=>r.outT).reduce((a,r)=>a+r.hours,0),p=weekPay_(h,x.rate,elig),d=perDiemOf_(pd,c,selW),hc=hcAll[c]||{status:'',note:''};
   return {code:c,name:x.name,rate:x.rate,otEligible:elig,hours:+h.toFixed(2),overtime:p.overtime,pay:p.pay,perDiemDays:d.days,perDiem:d.amount,hoursConfirm:hc.status||'',hoursConfirmNote:hc.note||'',shifts:ss.map(r=>({row:r.row,job:r.job,in:fmt(r.inT),out:r.outT?fmt(r.outT):'',open:!r.outT,inIso:String(r.inT),outIso:r.outT?String(r.outT):'',hours:+(r.outT?r.hours:workedHours_(r.inT,now,r.breaks)).toFixed(2),breakMin:r.breakMin||breakMin_(r.breaks,r.outT||now),breaks:breaksIso_(r.breaks),onBreak:!r.outT&&!!openBreak_(r.breaks),manual:r.manualFlag||!!r.note,manualReason:r.manualReason,manualOut:!!r.manualOut,originalIn:r.originalIn,originalOut:r.originalOut,note:r.note}))};})};
  const perDiem=Object.keys(EMP).filter(function(c){return EMP[c].master!==true;}).map(function(c){const d=perDiemOf_(pd,c,selW);return {code:c,name:EMP[c].name,admin:EMP[c].admin===true,days:d.days,amount:d.amount};}).filter(function(x){return x.days>0;});
- return {ok:true,timeChanges:pendingTimeChanges_(),week:week,weeks:weeksAvail,jobs:jobsList(),addrs:addrMap(),away:away,folders:folderMap(),generated:fmt(now),thisWeek:thisW,lastWeek:prevW,onNow,totals,perDiem:perDiem,shifts,photos,checklistRooms:checklistRooms,roomDeletions:roomDelRows_(),receipts,support,alerts:recentAlerts_()};}
+ return {ok:true,week:week,weeks:weeksAvail,jobs:jobsList(),addrs:addrMap(),away:away,folders:folderMap(),generated:fmt(now),thisWeek:thisW,lastWeek:prevW,onNow,totals,perDiem:perDiem,shifts,photos,checklistRooms:checklistRooms,roomDeletions:roomDelRows_(),receipts,support,alerts:recentAlerts_()};}
 // ===== Master dashboard (read-only). Only EMP entries with master:true. Never returns other people's PINs. =====
 function masterDash_(e,p){if(!e||e.master!==true)return {error:'Not authorized'};try{return p.action==='dashperson'?masterPerson_(p||{}):masterWeek_(p||{});}catch(x){return {error:'Master dashboard could not load. Try again.'};}}
 function masterWeek_(q){
@@ -315,7 +315,7 @@ function masterWeek_(q){
   const receipts=exp.filter(function(r){return r.code===c&&receiptInWeek_(r,selW);}).reduce(function(a,r){const n=Number(String(r.total==null?'':r.total).replace(/[$,\s]/g,''));return a+(isFinite(n)?n:0);},0);
   return {name:x.name,admin:admin,rate:admin?null:x.rate,otEligible:admin?false:elig,hours:+Number(h).toFixed(2),regular:pay.regular,overtime:pay.overtime,pay:pay.pay,perDiemDays:diem.days,perDiem:diem.amount,receipts:+receipts.toFixed(2),hoursConfirm:hc.status||'',hoursConfirmNote:hc.note||'',live:live,shifts:ss.map(function(r){return shiftPublic_(r,now);})};
  }).sort(function(a,b){if(a.live.long!==b.live.long)return a.live.long?-1:1;if(a.live.on!==b.live.on)return a.live.on?-1:1;return a.name<b.name?-1:a.name>b.name?1:0;});
- return {ok:true,week:selW,thisWeek:thisW,weeks:weeksAvail,jobs:jobNames_(),generated:fmt(now),people:people,alerts:recentAlerts_(),timeChanges:pendingTimeChanges_()};}
+ return {ok:true,week:selW,thisWeek:thisW,weeks:weeksAvail,jobs:jobNames_(),generated:fmt(now),people:people,alerts:recentAlerts_()};}
 function masterPerson_(q){
  const now=new Date(),thisW=weekKey(now),prevW=addDaysYmd_(thisW,-7),name=String(q.person||'').trim(),hit=Object.keys(EMP).filter(function(c){return EMP[c].name===name&&EMP[c].master!==true;})[0];
  if(!hit)return {error:'Employee not found'};
@@ -437,31 +437,71 @@ function mgrBreaks_(raw,inD,outD,openShift){if(raw==null)return {keep:true};if(!
  for(let i=0;i<parsed.length;i++){if(!parsed[i].e&&i!==parsed.length-1)return {error:'Only the last break can still be open'};
   if(i&&parsed[i-1].me&&parsed[i].ms<parsed[i-1].me)return {error:'Breaks overlap'};}
  return {breaks:parsed.map(function(b){return {s:b.s,e:b.e};})};}
-function mgrHours(p,e){if(!canMgr_(e))return {error:'Not authorized'};const op=p.op,w=EMP[p.emp];if(!w)return {error:'Pick an employee'};
- const why=String(p.reason||'').replace(/\s+/g,' ').trim().slice(0,200);if(!why)return {error:'Enter a reason'};
- const s=sh();if(String(s.getRange(1,9).getValue())!=='note')s.getRange(1,9).setValue('note');
- const stamp=Utilities.formatDate(new Date(),TZ,'yyyy-MM-dd h:mm a')+' ET',all=rows(p.emp);
+// v63: managers and the Master login can edit any employee's shift (start, end, job; open or finished), add a missing shift, or delete one.
+// Master dashboard sends the employee name (person) since it never sees login codes. Reason is optional. No emails.
+function mgrEmp_(p){const c=String(p.emp||'');if(c&&EMP[c]&&EMP[c].master!==true)return c;const n=String(p.person||'').trim();if(!n)return '';return Object.keys(EMP).filter(function(k){return EMP[k].name===n&&EMP[k].master!==true;})[0]||'';}
+function mgrHours(p,e){if(!canMgr_(e))return {error:'Not authorized'};const op=p.op,ec=mgrEmp_(p),w=EMP[ec];if(!w)return {error:'Pick an employee'};
+ const why=String(p.reason||'').replace(/[\u0000-\u001f]/g,' ').replace(/\s+/g,' ').trim().slice(0,200),tail=why?' - '+why:'';
+ const s=punchExtraCols_(),stamp=Utilities.formatDate(new Date(),TZ,'yyyy-MM-dd h:mm a')+' ET',all=rows(ec);
  const chk=(a,b,skip)=>{if(!a||!b)return 'Enter a valid date and time';if(b<=a)return 'Clock-out must be after clock-in';if(b-a>=864e5)return 'Shift must be under 24 hours';if(b>new Date(Date.now()+5*6e4))return 'Clock-out can’t be in the future';
   const o=all.find(r=>r.row!==skip&&r.outT&&new Date(r.inT)<b&&new Date(r.outT)>a);return o?'Overlaps another shift ('+fmt(o.inT)+')':'';};
  if(op==='add'){if(!isJob(p.job))return {error:'Pick a school'};const a=mgrTime_(p.date,p.inTime);let b=mgrTime_(p.outDate||p.date,p.outTime);
-  const er=chk(a,b,0);if(er)return {error:er};s.appendRow([pinW_(p.emp),w.name,p.job,a.toISOString(),b.toISOString(),((b-a)/36e5).toFixed(4),'','','Manual: added by '+e.name+' '+stamp+' - '+why]);return {ok:true};}
+  const er=chk(a,b,0);if(er)return {error:er};s.appendRow([pinW_(ec),w.name,p.job,a.toISOString(),b.toISOString(),((b-a)/36e5).toFixed(4),'','','Manual: added by '+e.name+' '+stamp+tail]);
+  logTimeChange_(ec,w,'Added by '+e.name,p.job,'','',a,b,why);return {ok:true};}
  const r=all.find(x=>x.row===Number(p.row)&&String(x.inT)===String(p.inIso));if(!r)return {error:'That shift changed. Refresh and try again.'};
+ if(op==='del'){softDeletePunch_(r.row,e.name,why);logTimeChange_(ec,w,'Deleted by '+e.name,r.job,r.inT,r.outT||'','','',why);return {ok:true,deleted:true};}
  if(op==='close'){if(r.outT)return {error:'That shift is already clocked out. Refresh.'};const a=new Date(r.inT),b=mgrTime_(p.outDate,p.outTime);const er=chk(a,b,r.row);if(er)return {error:er};
   let br=r.breaks||[];const sent=Object.prototype.hasOwnProperty.call(p,'breaks');
   if(sent){const pb=mgrBreaks_(p.breaks,a,b,true);if(pb.error)return {error:pb.error};br=pb.breaks||[];if(br.length&&!br[br.length-1].e)br[br.length-1].e=b.toISOString();}
   else{const ob=openBreak_(br);if(ob)ob.e=b.toISOString();}
   const hrs=workedHours_(a,b,br);
   s.getRange(r.row,5,1,2).setValues([[b.toISOString(),hrs.toFixed(4)]]);
-  s.getRange(r.row,9).setValue((r.note?r.note+' | ':'')+'Clock-out set by '+e.name+' '+stamp+' - '+why+(sent?' | Breaks were '+breakLabel_(r.breaks):''));
-  if(br.length||sent)saveBreaks_(r.row,br,b);return {ok:true};}
- if(op==='edit'){if(!r.outT)return {error:'Use Fix open shift for someone still clocked in'};const a=mgrTime_(p.date,p.inTime),b=mgrTime_(p.outDate||p.date,p.outTime);const er=chk(a,b,r.row);if(er)return {error:er};
+  s.getRange(r.row,9).setValue((r.note?r.note+' | ':'')+'Clock-out set by '+e.name+' '+stamp+tail+(sent?' | Breaks were '+breakLabel_(r.breaks):''));
+  if(br.length||sent)saveBreaks_(r.row,br,b);logTimeChange_(ec,w,'Clock-out set by '+e.name,r.job,r.inT,'',a,b,why);return {ok:true};}
+ if(op==='edit'){const a=mgrTime_(p.date,p.inTime);if(!a)return {error:'Enter a valid date and time'};
+  const job=String(p.job||'').trim()||String(r.job||'');if(job!==String(r.job||'')&&!isJob(job))return {error:'Pick a school'};
+  const jobNote=job!==String(r.job||'')?' (job was '+r.job+')':'',hasOut=!!String(p.outTime||'').trim();
+  if(!r.outT&&!hasOut){// still clocked in: move the start and/or job; stays on the clock
+   const now=new Date();if(a>new Date(now.getTime()+5*6e4))return {error:'Clock-in can’t be in the future'};if(now-a>=864e5)return {error:'Shift must be under 24 hours. Set a clock-out too.'};
+   const o=all.find(x=>x.row!==r.row&&x.outT&&new Date(x.inT)<now&&new Date(x.outT)>a);if(o)return {error:'Overlaps another shift ('+fmt(o.inT)+')'};
+   const cur=new Date(r.inT),moved=a.getTime()!==cur.getTime();
+   s.getRange(r.row,3,1,2).setValues([[job,a.toISOString()]]);
+   s.getRange(r.row,9).setValue((r.note?r.note+' | ':'')+'Edited by '+e.name+' '+stamp+(moved?' (start was '+fmt(r.inT)+')':'')+jobNote+tail);
+   if(moved&&!r.origIn)s.getRange(r.row,14).setValue(cur.toISOString());
+   if(moved&&(r.breaks||[]).length)saveBreaks_(r.row,clipBreaks_(r.breaks,a,null),now);
+   logTimeChange_(ec,w,'Edited by '+e.name,job,r.inT,'',a,'',why);return {ok:true};}
+  const b=mgrTime_(p.outDate||p.date,p.outTime);const er=chk(a,b,r.row);if(er)return {error:er};
   let br=r.breaks||[];const sent=Object.prototype.hasOwnProperty.call(p,'breaks');
   if(sent){const pb=mgrBreaks_(p.breaks,a,b,false);if(pb.error)return {error:pb.error};br=pb.breaks||[];}
+  else if(!r.outT||a.getTime()>new Date(r.inT).getTime()||b.getTime()<new Date(r.outT).getTime())br=clipBreaks_(br,a,b);
   const hrs=workedHours_(a,b,br);
-  s.getRange(r.row,4,1,3).setValues([[a.toISOString(),b.toISOString(),hrs.toFixed(4)]]);
-  s.getRange(r.row,9).setValue((r.note?r.note+' | ':'')+'Edited by '+e.name+' '+stamp+' (was '+fmt(r.inT)+' to '+fmt(r.outT)+') - '+why+(sent?' | Breaks were '+breakLabel_(r.breaks):''));
-  if(sent)saveBreaks_(r.row,br,b);return {ok:true};}
+  s.getRange(r.row,3,1,4).setValues([[job,a.toISOString(),b.toISOString(),hrs.toFixed(4)]]);
+  s.getRange(r.row,9).setValue((r.note?r.note+' | ':'')+'Edited by '+e.name+' '+stamp+' (was '+fmt(r.inT)+' to '+(r.outT?fmt(r.outT):'still clocked in')+')'+jobNote+tail+(sent?' | Breaks were '+breakLabel_(r.breaks):''));
+  if(!r.origIn&&a.getTime()!==new Date(r.inT).getTime())s.getRange(r.row,14).setValue(new Date(r.inT).toISOString());
+  if(r.outT&&!r.origOut&&b.getTime()!==new Date(r.outT).getTime())s.getRange(r.row,15).setValue(new Date(r.outT).toISOString());
+  if(!r.outT)s.getRange(r.row,13).setValue('yes');
+  if(sent||(r.breaks||[]).length)saveBreaks_(r.row,br,b);
+  logTimeChange_(ec,w,'Edited by '+e.name,job,r.inT,r.outT||'',a,b,why);return {ok:true};}
  return {error:'Unknown action'};}
+// v63: deleting a shift moves the whole Punches row to the DeletedShifts tab (text, exact values) before the row is removed, so it can be restored.
+const DEL_HEAD_=['deleted_at','deleted_by','reason','from_row','code','name','job','in_iso','out_iso','hours','photos','folder','note','manual','manual_reason','submitted_at','manual_out','original_in','original_out','breaks','break_min'];
+function delSheet_(){const ss=SpreadsheetApp.getActive();let d=ss.getSheetByName('DeletedShifts');if(!d){d=ss.insertSheet('DeletedShifts');d.appendRow(DEL_HEAD_);d.setFrozenRows(1);}return d;}
+function softDeletePunch_(row,by,why){const s=sh(),w=Math.max(17,s.getLastColumn()),v=s.getRange(row,1,1,w).getValues()[0],d=delSheet_();
+ const vals=[Utilities.formatDate(new Date(),TZ,'yyyy-MM-dd HH:mm:ss'),String(by||''),String(why||''),String(row)].concat(v.map(function(x,i){if(i===0)return pin_(x);if(x instanceof Date)return x.toISOString();return x==null?'':String(x);}));
+ const at=d.getLastRow()+1,rg=d.getRange(at,1,1,vals.length);rg.setNumberFormat('@');rg.setValues([vals]);SpreadsheetApp.flush();
+ const back=d.getRange(at,1,1,vals.length).getValues()[0];if(String(back[7])!==vals[7]||String(back[4])!==vals[4])throw Error('Could not save a copy of the shift, so nothing was deleted. Try again.');
+ s.deleteRow(row);}
+// v63: employees pick a different job when adjusting their own shift.
+function jobPick_(want,cur){const j=String(want||'').trim(),c=String(cur||'');if(!j||j===c)return {job:c};if(!isJob(j))return {error:'Pick a school'};return {job:j};}
+// v63: employee deletes one of their own shifts (open or finished). The row goes to DeletedShifts first.
+function delMine_(p,e){const all=rows(p.code);let r=all.find(function(x){return x.row===Number(p.row)&&String(x.inT)===String(p.inIso);});
+ if(!r&&!p.row)r=all.find(function(x){return !x.outT&&String(x.inT)===String(p.inIso);});
+ if(!r)return {error:'That shift changed. Refresh and try again.'};
+ const why=String(p.reason||'').replace(/[\u0000-\u001f]/g,' ').replace(/\s+/g,' ').trim().slice(0,120),now=new Date();
+ softDeletePunch_(r.row,e.name,why||'Deleted by employee');
+ MailApp.sendEmail(CLOCK_TO,'TSShourtracker: SHIFT DELETED - '+r.job,e.name+' deleted a shift\nJob: '+r.job+'\nIn: '+fmt(r.inT)+'\nOut: '+(r.outT?fmt(r.outT):'(was still clocked in)')+(r.outT?'\nShift hours: '+Number(r.hours||0).toFixed(2):'')+(why?'\nReason: '+why:'')+'\nSubmitted: '+fmt(now)+'\nA copy is on the DeletedShifts tab.');
+ logTimeChange_(p.code,e,'Shift deleted',r.job,r.inT,r.outT||'','','',why);
+ const o=summary(p.code);o.shiftDeleted=true;o.deletedInIso=String(r.inT);return o;}
 // ===== Employee manual clock in / manual shift. Code.gs v42. No 24-hour lookback; weekKey(inT) places hours in the week of time in.
 // Columns after note: J manual, K manual_reason, L submitted_at, M manual_out (yes when time out was typed).
 // in_iso / out_iso / hours stay the hours, pay, OT, and weekly-report source, same as a normal punch.
@@ -514,18 +554,19 @@ function adjustStart(p,e){
  const all=rows(p.code),open=all.find(function(r){return !r.outT;});
  if(!open)return {error:'You are not clocked in.'};
  const cur=new Date(open.inT);if(isNaN(cur.getTime()))return {error:'That shift could not be read. Tell Austin.'};
- if(entered.getTime()===cur.getTime())return {error:'That is already your start time.'};
+ const jp=jobPick_(p.job,open.job);if(jp.error)return jp;const job=jp.job,jobMoved=job!==String(open.job||''),startMoved=entered.getTime()!==cur.getTime();
+ if(!startMoved&&!jobMoved)return {error:'That is already your start time.'};
  if(entered.getTime()>now.getTime())return {error:'The start can’t be in the future.'};
  if(now.getTime()-entered.getTime()>=MAX_SHIFT_MS_)return {error:'A shift has to be under 24 hours. Set a clock-out time too.'};
  const hit=all.find(function(r){if(r.row===open.row||!r.outT)return false;const a=new Date(r.inT),b=new Date(r.outT);return !isNaN(a.getTime())&&!isNaN(b.getTime())&&a<now&&b>entered;});
  if(hit)return {error:'That time overlaps your shift at '+hit.job+' ('+fmt(hit.inT)+' – '+fmt(hit.outT)+').'};
- const s=punchExtraCols_(),was=fmt(cur),note=(open.note?open.note+' | ':'')+'Adjusted from '+was;
- s.getRange(open.row,4).setValue(entered.toISOString());
+ const s=punchExtraCols_(),was=fmt(cur),note=(open.note?open.note+' | ':'')+(startMoved?'Adjusted from '+was:'Start kept')+(jobMoved?' | Job was '+open.job:'');
+ s.getRange(open.row,3,1,2).setValues([[job,entered.toISOString()]]);
  s.getRange(open.row,9,1,4).setValues([[note,'yes',why,now.toISOString()]]);
- if(!open.origIn)s.getRange(open.row,14).setValue(cur.toISOString());
+ if(startMoved&&!open.origIn)s.getRange(open.row,14).setValue(cur.toISOString());
  if(entered.getTime()>cur.getTime()&&(open.breaks||[]).length){const br=clipBreaks_(open.breaks,entered,null);saveBreaks_(open.row,br,now);}
- MailApp.sendEmail(CLOCK_TO,'TSShourtracker: START ADJUSTED - '+open.job,e.name+' adjusted the start time\nJob: '+open.job+'\nWas: '+was+'\nNow: '+fmt(entered)+'\nReason: '+why+'\nSubmitted: '+fmt(now));
- logTimeChange_(p.code,e,'Start adjusted',open.job,cur,'',entered,'',why);
+ MailApp.sendEmail(CLOCK_TO,'TSShourtracker: START ADJUSTED - '+job,e.name+' adjusted the start time\nJob: '+job+(jobMoved?' (was '+open.job+')':'')+'\nWas: '+was+'\nNow: '+fmt(entered)+'\nReason: '+why+'\nSubmitted: '+fmt(now));
+ logTimeChange_(p.code,e,jobMoved&&!startMoved?'Job changed':'Start adjusted',job,cur,'',entered,'',why);
  const o=summary(p.code);o.startAdjusted=true;o.was=was;o.nowIn=fmt(entered);return o;}
 // Employee edits one of their own finished punches. No age limit, no shift-length cap, no future-time block. Out must be after in. Column N/O keep the first original times.
 function adjustPunch(p,e){
@@ -539,16 +580,17 @@ function adjustPunch(p,e){
  if(out.getTime()-entered.getTime()>=MAX_SHIFT_MS_)return {error:'A shift has to be under 24 hours.'};
  const all=rows(p.code),r=all.find(function(x){return x.row===Number(p.row)&&String(x.inT)===String(p.inIso);});
  if(!r||!r.outT)return {error:'That shift changed. Refresh and try again.'};
+ const jp=jobPick_(p.job,r.job);if(jp.error)return jp;const job=jp.job,jobMoved=job!==String(r.job||'');
  const hit=all.find(function(x){if(x.row===r.row||!x.outT)return false;const a=new Date(x.inT),b=new Date(x.outT);return !isNaN(a.getTime())&&!isNaN(b.getTime())&&a<out&&b>entered;});
  if(hit)return {error:'That time overlaps your shift at '+hit.job+' ('+fmt(hit.inT)+' – '+fmt(hit.outT)+').'};
  const s=punchExtraCols_(),now=new Date(),wasIn=fmt(r.inT),wasOut=fmt(r.outT),hrs=workedHours_(entered,out,r.breaks||[]);
- const note=(r.note?r.note+' | ':'')+'Adjusted from '+wasIn+' to '+wasOut;
- s.getRange(r.row,4,1,3).setValues([[entered.toISOString(),out.toISOString(),hrs.toFixed(4)]]);
+ const note=(r.note?r.note+' | ':'')+'Adjusted from '+wasIn+' to '+wasOut+(jobMoved?' | Job was '+r.job:'');
+ s.getRange(r.row,3,1,4).setValues([[job,entered.toISOString(),out.toISOString(),hrs.toFixed(4)]]);
  s.getRange(r.row,9,1,4).setValues([[note,'yes',why,now.toISOString()]]);
  if(!r.origIn)s.getRange(r.row,14).setValue(new Date(r.inT).toISOString());
  if(!r.origOut)s.getRange(r.row,15).setValue(new Date(r.outT).toISOString());
- MailApp.sendEmail(CLOCK_TO,'TSShourtracker: TIME ADJUSTED - '+r.job,e.name+' adjusted a punch\nJob: '+r.job+'\nWas in: '+wasIn+'\nWas out: '+wasOut+'\nNow in: '+fmt(entered)+'\nNow out: '+fmt(out)+'\nShift hours: '+hrs.toFixed(2)+'\nReason: '+why+'\nSubmitted: '+fmt(now));
- logTimeChange_(p.code,e,'Shift adjusted',r.job,r.inT,r.outT,entered,out,why);
+ MailApp.sendEmail(CLOCK_TO,'TSShourtracker: TIME ADJUSTED - '+job,e.name+' adjusted a punch\nJob: '+job+(jobMoved?' (was '+r.job+')':'')+'\nWas in: '+wasIn+'\nWas out: '+wasOut+'\nNow in: '+fmt(entered)+'\nNow out: '+fmt(out)+'\nShift hours: '+hrs.toFixed(2)+'\nReason: '+why+'\nSubmitted: '+fmt(now));
+ logTimeChange_(p.code,e,'Shift adjusted',job,r.inT,r.outT,entered,out,why);
  const o=summary(p.code);o.timeAdjusted=true;return o;}
 // v62: employee sets the clock-out (and optionally the start) of their own open shift, e.g. forgot to clock out. Closes the shift.
 function adjustOpen(p,e){
@@ -565,16 +607,17 @@ function adjustOpen(p,e){
  if(!open)return {error:'You are not clocked in.'};
  if(p.inIso&&String(open.inT)!==String(p.inIso))return {error:'That shift changed. Refresh and try again.'};
  const cur=new Date(open.inT);if(isNaN(cur.getTime()))return {error:'That shift could not be read. Tell Austin.'};
+ const jp=jobPick_(p.job,open.job);if(jp.error)return jp;const job=jp.job,jobMoved=job!==String(open.job||'');
  const hit=all.find(function(x){if(x.row===open.row||!x.outT)return false;const a=new Date(x.inT),b=new Date(x.outT);return !isNaN(a.getTime())&&!isNaN(b.getTime())&&a<out&&b>entered;});
  if(hit)return {error:'That time overlaps your shift at '+hit.job+' ('+fmt(hit.inT)+' – '+fmt(hit.outT)+').'};
  const br=clipBreaks_(open.breaks||[],entered,out),hrs=workedHours_(entered,out,br),moved=entered.getTime()!==cur.getTime(),wasIn=fmt(cur);
- const s=punchExtraCols_(),note=(open.note?open.note+' | ':'')+(moved?'Adjusted from '+wasIn+' | ':'')+'Clock out set to '+fmt(out);
- s.getRange(open.row,4,1,3).setValues([[entered.toISOString(),out.toISOString(),hrs.toFixed(4)]]);
+ const s=punchExtraCols_(),note=(open.note?open.note+' | ':'')+(moved?'Adjusted from '+wasIn+' | ':'')+'Clock out set to '+fmt(out)+(jobMoved?' | Job was '+open.job:'');
+ s.getRange(open.row,3,1,4).setValues([[job,entered.toISOString(),out.toISOString(),hrs.toFixed(4)]]);
  s.getRange(open.row,9,1,5).setValues([[note,'yes',why,now.toISOString(),'yes']]);
  if(moved&&!open.origIn)s.getRange(open.row,14).setValue(cur.toISOString());
  if((open.breaks||[]).length)saveBreaks_(open.row,br,out);
- MailApp.sendEmail(CLOCK_TO,'TSShourtracker: CLOCK OUT ADJUSTED - '+open.job,e.name+' set the clock out time\nJob: '+open.job+'\nWas in: '+wasIn+'\nWas out: (still clocked in)\nNow in: '+fmt(entered)+'\nNow out: '+fmt(out)+'\nShift hours: '+hrs.toFixed(2)+'\nReason: '+why+'\nSubmitted: '+fmt(now));
- logTimeChange_(p.code,e,'Clock out set',open.job,cur,'',entered,out,why);
+ MailApp.sendEmail(CLOCK_TO,'TSShourtracker: CLOCK OUT ADJUSTED - '+job,e.name+' set the clock out time\nJob: '+job+(jobMoved?' (was '+open.job+')':'')+'\nWas in: '+wasIn+'\nWas out: (still clocked in)\nNow in: '+fmt(entered)+'\nNow out: '+fmt(out)+'\nShift hours: '+hrs.toFixed(2)+'\nReason: '+why+'\nSubmitted: '+fmt(now));
+ logTimeChange_(p.code,e,'Clock out set',job,cur,'',entered,out,why);
  const o=summary(p.code);o.openAdjusted=true;o.wasInIso=String(open.inT);o.closedInIso=entered.toISOString();return o;}
 const MAX_SHIFT_MS_=24*36e5;
 // Breaks kept inside [start,end]; an open break ends at end (or stays open when end is null).
@@ -799,7 +842,7 @@ function doPost(ev){try{migratePins20261125();}catch(err){return out({error:'PIN
  if(p.action==='receiptimg')return out(receiptImg_(e,p));// own receipt, or any for a manager or the Master login
  if(p.action==='editreceipt'){lock=LockService.getScriptLock();lock.waitLock(20000);return out(editReceipt_(e,p));}
  if(p.action==='lockreceipts'){lock=LockService.getScriptLock();lock.waitLock(30000);return out(lockReceipts(e));}
- if(e.master===true&&(p.action==='punch'||p.action==='manualIn'||p.action==='adjustStart'||p.action==='adjustPunch'||p.action==='adjustOpen'||p.action==='break'))return out({error:'This login does not clock in.'});
+ if(e.master===true&&(p.action==='punch'||p.action==='manualIn'||p.action==='adjustStart'||p.action==='adjustPunch'||p.action==='adjustOpen'||p.action==='break'||p.action==='delMine'))return out({error:'This login does not clock in.'});
  if(p.action==='qbstatus')return out(qbStatus(e));// QuickBooks: all manager-only (checked inside)
  if(p.action==='qbconnect')return out(qbConnect(e));
  if(p.action==='qbdisconnect')return out(qbDisconnect(e));
@@ -828,6 +871,7 @@ function doPost(ev){try{migratePins20261125();}catch(err){return out({error:'PIN
  if(p.action==='adjustStart'){lock=LockService.getScriptLock();lock.waitLock(20000);return out(adjustStart(p,e));}
  if(p.action==='adjustPunch'){lock=LockService.getScriptLock();lock.waitLock(20000);return out(adjustPunch(p,e));}
  if(p.action==='adjustOpen'){lock=LockService.getScriptLock();lock.waitLock(20000);return out(adjustOpen(p,e));}
+ if(p.action==='delMine'){lock=LockService.getScriptLock();lock.waitLock(20000);return out(delMine_(p,e));}// v63: employee deletes own shift (row saved to DeletedShifts)
  if(p.action==='break'){lock=LockService.getScriptLock();lock.waitLock(20000);return out(setBreak_(p,e));}
  if(p.action==='punch'){lock=LockService.getScriptLock();lock.waitLock(20000);const open=rows(p.code).find(r=>!r.outT),now=new Date();
   if(!open){if(!isJob(p.job))return out({error:'Pick a school'});
