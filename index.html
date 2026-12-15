@@ -81,7 +81,7 @@ body.wide main{max-width:720px}
 <main id="m"></main><div id="ldov" role="status" aria-live="polite" style="display:none;position:fixed;inset:0;z-index:999;background:rgba(8,12,22,.94);backdrop-filter:blur(3px);flex-direction:column;align-items:center;justify-content:center;gap:16px;color:var(--ink);font:700 20px var(--f)"><span class="spin dk" style="width:46px;height:46px;border-width:4px"></span><span>Loading…</span></div><div id="toast"></div>
 <script>
 // ===== App version: bump on every release; open pages auto-reload when a newer one is live =====
-const APP_V='80';
+const APP_V='81';
 async function vCheck(){try{if(uploading||man||(typeof dashBusy!=='undefined'&&dashBusy)||(typeof myRcBusy!=='undefined'&&myRcBusy)||(typeof adj!=='undefined'&&adj)||(typeof dsF!=='undefined'&&dsF)||(typeof dsDelBusy!=='undefined'&&dsDelBusy)||(typeof shDelBusy!=='undefined'&&shDelBusy)||(typeof ed!=='undefined'&&ed)||(typeof ck!=='undefined'&&ck.busy)||(typeof rcBusy!=='undefined'&&rcBusy)||(typeof rcPend!=='undefined'&&rcPend)||(typeof mi!=='undefined'&&mi&&(mi.busy||mi.dirty)))return;const t=await (await fetch(location.pathname+'?cb='+Date.now(),{cache:'no-store'})).text(),v=(t.match(/APP_V='(\d+)'/)||[])[1];
  if(v&&v!==APP_V)location.replace(location.pathname+'?v='+v);}catch(e){}}
 addEventListener('load',vCheck);document.addEventListener('visibilitychange',()=>{if(!document.hidden)vCheck()});addEventListener('pageshow',e=>{if(e.persisted)vCheck()});
@@ -95,7 +95,7 @@ function driveLink(continueUrl){const web='https://accounts.google.com/AccountCh
 function openSchoolDrive(j){const u=((S&&S.folders)||{})[j]||((typeof mg!=='undefined'&&mg&&mg.folders)||{})[j];if(!u)return toast('No Drive folder for '+j+' yet',1);openNav(driveLink(u));}
 // ===== Checklists: add templates here =====
 const CHECKLISTS={
- 'Install checklist':['SN and MAC','MS-700','Service Loops','Speakers','ITC/Call Button'],
+ 'Install checklist':['SN and MAC','MS-700','Service Loops','Speakers','ITC/Call Button','Microphones'],
  'Default AE checklist':['Amp installed','4 speakers installed','Service loop above ceiling','Picture of call button installed'],
 };
 const CK_INSTALL='Install checklist';
@@ -168,7 +168,7 @@ function mockManager(who,req){if(!who.manager)return{error:'Not authorized'};con
  const live=mockLiveOn(),onNow=(live?[live]:(mockAdjusted?[mockAdjusted]:[])).concat(demo?[{row:2,name:'William Griffin',code:'8654',job:'WT Moore',since:'8:05 AM ET',inIso:new Date(Date.now()-2*3600*1000).toISOString(),hours:2,manual:true,manualReason:'forgot to clock in',note:'Manual clock in: forgot to clock in'}]:[]);
  const shifts=demo?[{row:3,note:'Manual shift: forgot to clock in',manual:true,manualReason:'forgot to clock in',manualOut:true,outIso:'',name:'William Griffin',code:'8654',job:'Ruediger',in:'Sun Nov 8, 4:00 PM ET',out:'Sun Nov 8, 5:30 PM ET',hours:1.5,pay:45,photos:0,folder:''},{row:2,note:'Manual clock in: forgot to clock in',manual:true,manualReason:'forgot to clock in',outIso:'',name:'William Griffin',code:'8654',job:'WT Moore',in:'Mon Nov 9, 8:05 AM ET',inIso:new Date(Date.now()-2*3600*1000).toISOString(),out:'',hours:0,pay:0,photos:0,folder:''}]:[];
  const gone={};mockDels.forEach(d=>{gone[d.job+'|'+d.folder]=1;});
- const checklistRooms=[{job:'WT Moore',room:'Room 104',done:3,total:5,items:['SN and MAC','MS-700','Service Loops','Speakers','ITC/Call Button'].map((label,i)=>({label,done:i<3}))}].filter(r=>!gone[r.job+'|'+r.room]);
+ const checklistRooms=[{job:'WT Moore',room:'Room 104',done:3,total:6,items:['SN and MAC','MS-700','Service Loops','Speakers','ITC/Call Button','Microphones'].map((label,i)=>({label,done:i<3}))}].filter(r=>!gone[r.job+'|'+r.room]);
  const photos=[{job:'WT Moore',room:'Room 204',name:'204 - Speakers.jpg',url:'#',time:'just now',checklist:true}].filter(p=>!gone[p.job+'|'+p.room]);
  return{ok:true,timeChanges:mockTc.slice(),alerts:mockAlerts.map(a=>({id:a.id,name:a.name,message:a.message,from:a.from,created:a.created,seen:a.seen})),generated:'just now',thisWeek:week,lastWeek:prev,jobs:mockJobs.slice(),away:Object.assign({},mockAway),folders:mockFolderMap(),addrs:{'WT Moore':'1706 Dempsey Mayo Rd, Tallahassee, FL 32308','Ruediger':'526 W 10th Ave, Tallahassee, FL 32303','Legacy ECHS (TX)':'516 N Main St, Taylor, TX 76574','TSS':'','Godby':''},onNow,totals,perDiem:[{code:'2525',name:'Taylor',admin:false,days:2,amount:100}],shifts,photos,checklistRooms,roomDeletions:mockDels.slice(),receipts:[],support:[],weeks:[week,prev],week:{week:sel,list:totals.map(t=>{const hc=mockHc[t.code+'|'+sel]||(sel===week&&t.code==='2525'?{status:'flagged',note:'Missing Wednesday'}:{status:'',note:''});return{code:t.code,name:t.name,rate:t.rate,otEligible:t.otEligible,hours:t.code==='8654'&&demo&&sel===week?1.5:0,overtime:0,pay:t.code==='8654'&&demo&&sel===week?45:0,perDiemDays:t.code==='2525'?2:0,perDiem:t.code==='2525'?100:0,hoursConfirm:hc.status,hoursConfirmNote:hc.note,shifts:t.code==='8654'&&sel===week?punch:[]};})}};}
 function mockBreakInfo(breaks){const list=breaks||[];const ob=[].concat(list).reverse().find(b=>b&&!b.e)||null;let ms=0;list.forEach(b=>{const s=new Date(b.s).getTime(),e=b.e?new Date(b.e).getTime():Date.now();if(s&&e>s)ms+=e-s;});return {onBreak:!!ob,breakStart:ob?ob.s:'',breakMin:Math.round(ms/60000),breaks:list,breakMs:ms};}
