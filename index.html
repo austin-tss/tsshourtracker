@@ -81,7 +81,7 @@ body.wide main{max-width:720px}
 <main id="m"></main><div id="ldov" role="status" aria-live="polite" style="display:none;position:fixed;inset:0;z-index:999;background:rgba(8,12,22,.94);backdrop-filter:blur(3px);flex-direction:column;align-items:center;justify-content:center;gap:16px;color:var(--ink);font:700 20px var(--f)"><span class="spin dk" style="width:46px;height:46px;border-width:4px"></span><span>Loading…</span></div><div id="toast"></div>
 <script>
 // ===== App version: bump on every release; open pages auto-reload when a newer one is live =====
-const APP_V='81';
+const APP_V='82';
 async function vCheck(){try{if(uploading||man||(typeof dashBusy!=='undefined'&&dashBusy)||(typeof myRcBusy!=='undefined'&&myRcBusy)||(typeof adj!=='undefined'&&adj)||(typeof dsF!=='undefined'&&dsF)||(typeof dsDelBusy!=='undefined'&&dsDelBusy)||(typeof shDelBusy!=='undefined'&&shDelBusy)||(typeof ed!=='undefined'&&ed)||(typeof ck!=='undefined'&&ck.busy)||(typeof rcBusy!=='undefined'&&rcBusy)||(typeof rcPend!=='undefined'&&rcPend)||(typeof mi!=='undefined'&&mi&&(mi.busy||mi.dirty)))return;const t=await (await fetch(location.pathname+'?cb='+Date.now(),{cache:'no-store'})).text(),v=(t.match(/APP_V='(\d+)'/)||[])[1];
  if(v&&v!==APP_V)location.replace(location.pathname+'?v='+v);}catch(e){}}
 addEventListener('load',vCheck);document.addEventListener('visibilitychange',()=>{if(!document.hidden)vCheck()});addEventListener('pageshow',e=>{if(e.persisted)vCheck()});
@@ -121,9 +121,14 @@ const MOCK=new URLSearchParams(location.search).has('mock');
 let code='',S=null,job=null,tick=null,mname='',man=null;const $=id=>document.getElementById(id);const m=$('m');
 const esc=s=>String(s).replace(/[&<>"']/g,c=>'&#'+c.charCodeAt(0)+';');
 function toast(t,err){const e=$('toast');e.textContent=t;e.className='on'+(err?' err':'');clearTimeout(e._t);e._t=setTimeout(()=>e.className='',2600);}
-async function call(body,ms){if(MOCK){const j=mock(body);if(j&&j.error)throw Error(j.error);return j;}const ac=new AbortController(),t=setTimeout(()=>ac.abort(),ms||45000);let r;
+async function call(body,ms){if(MOCK){const j=mock(body);if(j&&j.error)throw Error(j.error);zTake(j);return j;}const ac=new AbortController(),t=setTimeout(()=>ac.abort(),ms||45000);let r;
  try{r=await fetch(API,{method:'POST',body:JSON.stringify(body),signal:ac.signal});}catch(e){throw Error(e.name==='AbortError'?'Timed out — weak signal or server busy. Try again.':'No connection. Check signal and try again.');}finally{clearTimeout(t);}
- let j;try{j=await r.json();}catch(e){throw Error('Server error ('+r.status+'). Try again.');}if(j.error)throw Error(j.error);return j;}
+ let j;try{j=await r.json();}catch(e){throw Error('Server error ('+r.status+'). Try again.');}if(j.error)throw Error(j.error);zTake(j);return j;}
+// v82 time zones: job -> {tz,abbr} from the server (Masters tab col G). Times typed in forms are the school's local time.
+let ZMAP={};function zTake(j){if(j&&j.tz&&typeof j.tz==='object')Object.assign(ZMAP,j.tz);}
+function zOf(job){const z=ZMAP[job];return (z&&z.tz)||'America/New_York';}
+function zAb(job){const z=ZMAP[job];return (z&&z.abbr)||'ET';}
+function zChip(job){return job?' <span class="chip" style="font-size:11px;padding:2px 7px;background:#123044;color:#30B0F8">'+esc(zAb(job))+'</span>':'';}
 // ===== Push notifications (tss-push Worker; no Apps Script change) =====
 const PUSH_API='https://tss-push.vnxt.app';
 let tcPings=0;function tcNotify(){tcPings++;if(MOCK||!code)return;try{fetch(PUSH_API+'/time-change',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({code}),keepalive:true}).catch(()=>{});}catch(e){}}let pushBusy=false,pushSynced='';
@@ -387,13 +392,13 @@ function manualErr(date,time,reason,jobName,outDate,outTime){const j=jobName||jo
  const ot=String(outTime||'').trim();if(!ot)return '';
  const od=String(outDate||'').trim()||String(date||'').trim(),outK=manualWhenOk(od,ot);if(!outK)return 'Enter a valid time out.';
  if(outK<=ent)return 'Time out must be after time in.';return '';}
-function wallEtMs(date,time){const y=+date.slice(0,4),mo=+date.slice(5,7),d=+date.slice(8,10),hh=+time.slice(0,2),mm=+time.slice(3,5),guess=Date.UTC(y,mo-1,d,hh,mm,0);
- const fmt=new Intl.DateTimeFormat('en-US',{timeZone:'America/New_York',hourCycle:'h23',year:'numeric',month:'2-digit',day:'2-digit',hour:'2-digit',minute:'2-digit'}),o={};
+function wallEtMs(date,time,tz){const y=+date.slice(0,4),mo=+date.slice(5,7),d=+date.slice(8,10),hh=+time.slice(0,2),mm=+time.slice(3,5),guess=Date.UTC(y,mo-1,d,hh,mm,0);
+ const fmt=new Intl.DateTimeFormat('en-US',{timeZone:tz||'America/New_York',hourCycle:'h23',year:'numeric',month:'2-digit',day:'2-digit',hour:'2-digit',minute:'2-digit'}),o={};
  fmt.formatToParts(new Date(guess)).forEach(p=>{if(p.type!=='literal')o[p.type]=p.value;});const hour=o.hour==='24'?'00':o.hour,shown=Date.UTC(+o.year,+o.month-1,+o.day,+hour,+o.minute,0);return guess-(shown-guess);}
 function fmtEt(ms){const o={};new Intl.DateTimeFormat('en-US',{timeZone:'America/New_York',weekday:'short',month:'short',day:'numeric',hour:'numeric',minute:'2-digit',hour12:true}).formatToParts(new Date(ms)).forEach(p=>{if(p.type!=='literal')o[p.type]=p.value;});return o.weekday+' '+o.month+' '+o.day+', '+o.hour+':'+o.minute+' '+o.dayPeriod+' ET';}
 function readManual(){if(!man||man.busy)return;const d=$('manDate'),t=$('manTime'),od=$('manOutDate'),ot=$('manOutTime'),w=$('manWhy');if(d)man.date=d.value;if(t)man.time=t.value;if(od)man.outDate=od.value;if(ot)man.outTime=ot.value;if(w)man.reason=w.value;}
 function editManual(){readManual();if(man&&man.err){man.err='';const e=$('manErr');if(e)e.remove();}}
-function openManual(){const n=normEt(etParts());man={date:n.date,time:n.time,outDate:n.date,outTime:'',reason:'',err:'',busy:false};render();const el=$('manWhy');if(el)el.focus();const box=$('manBox');if(box&&box.scrollIntoView)try{box.scrollIntoView({block:'nearest'});}catch(e){}}
+function openManual(){const n=normEt(etParts(null,zOf(job)));man={date:n.date,time:n.time,outDate:n.date,outTime:'',reason:'',err:'',busy:false};render();const el=$('manWhy');if(el)el.focus();const box=$('manBox');if(box&&box.scrollIntoView)try{box.scrollIntoView({block:'nearest'});}catch(e){}}
 function closeManual(){man=null;render();}
 async function submitManual(){if(!man||man.busy)return;readManual();const err=manualErr(man.date,man.time,man.reason,job,man.outDate,man.outTime);if(err){man.err=err;render();return;}
  const why=String(man.reason).replace(/\s+/g,' ').trim(),hasOut=!!String(man.outTime||'').trim();man.err='';man.busy=true;render();
@@ -408,13 +413,13 @@ function manualBox(){if(!man)return `<button type="button" class="manlink" id="m
   <div class="mute" style="font-size:13px;margin:4px 0 12px">Enter the time you started. Leave time out blank to stay on the clock. Fill time out to record the whole missed shift.</div>
   <div class="mute" style="font-size:13px;margin:2px 0 4px">School</div><div style="font-weight:700;margin-bottom:10px">🏫 ${esc(job||'')}</div>
   <label class="mute" for="manDate" style="font-size:13px;font-weight:600">Date in</label><input class="field" id="manDate" type="date" value="${esc(f.date||'')}" oninput="editManual()">
-  <label class="mute" for="manTime" style="font-size:13px;font-weight:600">Time in (Eastern)</label><input class="field" id="manTime" type="time" value="${esc(f.time||'')}" oninput="editManual()">
+  <label class="mute" for="manTime" style="font-size:13px;font-weight:600">Time in (${esc(zAb(job))})</label><input class="field" id="manTime" type="time" value="${esc(f.time||'')}" oninput="editManual()">
   <label class="mute" for="manOutDate" style="font-size:13px;font-weight:600">Date out</label><input class="field" id="manOutDate" type="date" value="${esc(f.outDate||'')}" oninput="editManual()">
-  <label class="mute" for="manOutTime" style="font-size:13px;font-weight:600">Time out (Eastern)</label><input class="field" id="manOutTime" type="time" value="${esc(f.outTime||'')}" oninput="editManual()">
+  <label class="mute" for="manOutTime" style="font-size:13px;font-weight:600">Time out (${esc(zAb(job))})</label><input class="field" id="manOutTime" type="time" value="${esc(f.outTime||'')}" oninput="editManual()">
   <div class="mute" style="font-size:12px;margin:-4px 0 10px">Optional. Leave blank to clock in and clock out later.</div>
   <label class="mute" for="manWhy" style="font-size:13px;font-weight:600">Reason (required)</label><input class="field" id="manWhy" maxlength="120" placeholder="e.g. forgot to clock in" value="${esc(f.reason||'')}" oninput="editManual()">
   ${f.err?`<div id="manErr" class="err-box" role="alert" style="margin-top:0;margin-bottom:10px">⚠️ ${esc(f.err)}</div>`:''}
-  <div class="mute" style="font-size:12px;margin-bottom:10px">Times are Eastern (America/New_York). Time out must be after time in. Hours count in the week of the time in.</div>
+  <div class="mute" style="font-size:12px;margin-bottom:10px">Times are the school’s local time (${esc(zAb(job))}). Time out must be after time in. Hours count in the week of the time in.</div>
   <div style="display:flex;gap:8px"><button type="button" class="big in" id="manGo" style="flex:1;height:52px;font-size:17px" onclick="submitManual()" ${f.busy?'disabled':''}>${f.busy?'<span class="spin"></span>':'Submit'}</button><button type="button" class="big" style="flex:none;width:110px;height:52px;font-size:16px;background:#1a2438;color:var(--ink)" onclick="closeManual()" ${f.busy?'disabled':''}>Cancel</button></div></div>`;}
 function manualTag(x,chip){const why=String((x&&x.manualReason)||'').trim();
  if(why)return ` <span class="${chip?'chip':''}" style="${chip?'background:#123044;padding:3px 8px;':''}color:#30B0F8;font-size:11px;font-weight:800" title="${esc(x.note||why)}">Manual</span>`;
@@ -427,7 +432,7 @@ function startFrom(x){const inn=String((x&&x.originalIn)||'').trim(),out=String(
 let ed=null,histOpen=false;
 // Adjust my hours: open shift -> its adjust box; otherwise History opens expanded.
 function openHours(){if(S&&S.open&&!adj){openAdjust();return;}histOpen=true;render();const el=$('histCard');if(el&&el.scrollIntoView)try{el.scrollIntoView({block:'start',behavior:'smooth'});}catch(e){}}
-const MAX_SHIFT_MS=24*36e5;function etNowKey(){const n=normEt(etParts());return n.date+' '+n.time;}
+const MAX_SHIFT_MS=24*36e5;function etNowKey(tz){const n=normEt(etParts(null,tz));return n.date+' '+n.time;}
 function editErr(date,time,outDate,outTime,reason){const ent=manualWhenOk(date,time);if(!ent)return 'Enter a valid time in.';
  const od=String(outDate||'').trim()||String(date||'').trim(),outK=manualWhenOk(od,outTime);if(!outK)return 'Enter a valid time out.';
  if(outK<=ent)return 'Time out must be after time in.';
@@ -436,7 +441,7 @@ function editErr(date,time,outDate,outTime,reason){const ent=manualWhenOk(date,t
 function readEdit(){if(!ed||ed.busy)return;const j=$('edJob');if(j)ed.job=j.value;const d=$('edDate'),t=$('edTime'),od=$('edOutDate'),ot=$('edOutTime'),w=$('edWhy');if(d)ed.date=d.value;if(t)ed.time=t.value;if(od)ed.outDate=od.value;if(ot)ed.outTime=ot.value;if(w)ed.reason=w.value;}
 function editEdit(){readEdit();if(ed&&ed.err){ed.err='';const e=$('edErr');if(e)e.remove();}}
 function openEdit(btn){const row=+btn.getAttribute('data-row');let found=null;(S.weeks||[]).forEach(w=>(w.shifts||[]).forEach(s=>{if(s.row===row)found=s;}));if(!found)return;
- const a=normEt(etParts(found.inIso)),b=normEt(etParts(found.outIso));ed={row:row,inIso:found.inIso,job:found.job,curJob:found.job,date:a.date,time:a.time,outDate:b.date,outTime:b.time,reason:'',err:'',busy:false};render();const box=$('edBox');if(box&&box.scrollIntoView)try{box.scrollIntoView({block:'nearest'});}catch(e){}}
+ const a=normEt(etParts(found.inIso,zOf(found.job))),b=normEt(etParts(found.outIso,zOf(found.job)));ed={row:row,inIso:found.inIso,job:found.job,curJob:found.job,date:a.date,time:a.time,outDate:b.date,outTime:b.time,reason:'',err:'',busy:false};render();const box=$('edBox');if(box&&box.scrollIntoView)try{box.scrollIntoView({block:'nearest'});}catch(e){}}
 function closeEdit(){ed=null;render();}
 async function submitEdit(){if(!ed||ed.busy)return;readEdit();const err=editErr(ed.date,ed.time,ed.outDate,ed.outTime,ed.reason);if(err){ed.err=err;render();return;}
  const why=String(ed.reason).replace(/\s+/g,' ').trim();ed.err='';ed.busy=true;render();
@@ -446,11 +451,11 @@ async function submitEdit(){if(!ed||ed.busy)return;readEdit();const err=editErr(
 function editBox(s){if(!ed||ed.row!==s.row)return `<button type="button" class="manlink" id="edOpen" style="margin:6px 0 0;text-align:left" data-row="${s.row}" onclick="event.preventDefault();openEdit(this)">Adjust times</button>`;
  const f=ed;return `<div id="edBox" style="margin-top:10px;padding-top:10px;border-top:1px solid var(--line)"><div style="font-weight:800;font-size:15px">Adjust times</div>
  <div class="mute" style="font-size:12px;margin:4px 0 8px">Any week. Time out must be after time in. Your manager is notified.</div>
- <label class="mute" for="edJob" style="font-size:13px;font-weight:600">Job</label><select class="field" id="edJob" onchange="editEdit()">${jobOpts(f.job||s.job)}</select>
+ <label class="mute" for="edJob" style="font-size:13px;font-weight:600">Job</label><select class="field" id="edJob" onchange="render()">${jobOpts(f.job||s.job)}</select>
  <label class="mute" for="edDate" style="font-size:13px;font-weight:600">Date in</label><input class="field" id="edDate" type="date" value="${esc(f.date||'')}" oninput="editEdit()">
- <label class="mute" for="edTime" style="font-size:13px;font-weight:600">Time in (Eastern)</label><input class="field" id="edTime" type="time" value="${esc(f.time||'')}" oninput="editEdit()">
+ <label class="mute" for="edTime" style="font-size:13px;font-weight:600">Time in (${esc(zAb(f.job||s.job))})</label><input class="field" id="edTime" type="time" value="${esc(f.time||'')}" oninput="editEdit()">
  <label class="mute" for="edOutDate" style="font-size:13px;font-weight:600">Date out</label><input class="field" id="edOutDate" type="date" value="${esc(f.outDate||'')}" oninput="editEdit()">
- <label class="mute" for="edOutTime" style="font-size:13px;font-weight:600">Time out (Eastern)</label><input class="field" id="edOutTime" type="time" value="${esc(f.outTime||'')}" oninput="editEdit()">
+ <label class="mute" for="edOutTime" style="font-size:13px;font-weight:600">Time out (${esc(zAb(f.job||s.job))})</label><input class="field" id="edOutTime" type="time" value="${esc(f.outTime||'')}" oninput="editEdit()">
  <label class="mute" for="edWhy" style="font-size:13px;font-weight:600">Reason (required)</label><input class="field" id="edWhy" maxlength="120" placeholder="e.g. times were wrong" value="${esc(f.reason||'')}" oninput="editEdit()">
  ${f.err?`<div id="edErr" class="err-box" role="alert">⚠️ ${esc(f.err)}</div>`:''}
  <div style="display:flex;gap:8px"><button type="button" class="big in" id="edGo" style="flex:1;height:48px;font-size:16px" onclick="submitEdit()" ${f.busy?'disabled':''}>${f.busy?'<span class="spin"></span>':'Save times'}</button><button type="button" class="big" style="flex:none;width:100px;height:48px;font-size:15px;background:#1a2438;color:var(--ink)" onclick="closeEdit()" ${f.busy?'disabled':''}>Cancel</button></div>
@@ -468,17 +473,17 @@ function histShift(s){const out=s.out?String(s.out).replace(/^\w+ \w+ \d+, /,'')
 let adj=null;
 function adjustErr(date,time,reason,outDate,outTime){if(!S||!S.open)return 'You are not clocked in.';
  const ent=manualWhenOk(date,time);if(!ent)return 'Enter a valid time in.';
- const cur=normEt(etParts(S.open.inIso)),curK=cur.date+' '+cur.time;if(!cur.time)return 'That shift could not be read. Tell Austin.';
- const nowK=etNowKey(),hasOut=!!String(outTime||'').trim();
+ const zz=zOf((adj&&adj.job)||S.open.job),cur=normEt(etParts(S.open.inIso,zz)),curK=cur.date+' '+cur.time;if(!cur.time)return 'That shift could not be read. Tell Austin.';
+ const nowK=etNowKey(zz),hasOut=!!String(outTime||'').trim();
  if(ent>nowK)return 'The start can’t be in the future.';
  if(hasOut){const od=String(outDate||'').trim()||String(date||'').trim(),outK=manualWhenOk(od,outTime);if(!outK)return 'Enter a valid time out.';
   if(outK<=ent)return 'Time out must be after time in.';if(outK>nowK)return 'Time out can’t be in the future. Use Clock out instead.';
   if(wallEtMs(od,outTime)-wallEtMs(date,time)>=MAX_SHIFT_MS)return 'A shift has to be under 24 hours.';}
- else{if(ent===curK&&(!adj||!adj.job||adj.job===S.open.job))return 'That is already your start time.';if(Date.now()-wallEtMs(date,time)>=MAX_SHIFT_MS)return 'A shift has to be under 24 hours. Set a clock-out time too.';}
+ else{if(ent===curK&&(!adj||!adj.job||adj.job===S.open.job))return 'That is already your start time.';if(Date.now()-wallEtMs(date,time,zz)>=MAX_SHIFT_MS)return 'A shift has to be under 24 hours. Set a clock-out time too.';}
  if(!String(reason||'').replace(/\s+/g,' ').trim())return 'Enter a short reason (for example, forgot to clock in).';return '';}
 function readAdjust(){if(!adj||adj.busy)return;const j=$('adjJob');if(j)adj.job=j.value;const d=$('adjDate'),t=$('adjTime'),od=$('adjOutDate'),ot=$('adjOutTime'),w=$('adjWhy');if(d)adj.date=d.value;if(t)adj.time=t.value;if(od)adj.outDate=od.value;if(ot)adj.outTime=ot.value;if(w)adj.reason=w.value;}
 function editAdjust(){readAdjust();if(adj&&adj.err){adj.err='';const e=$('adjErr');if(e)e.remove();}}
-function openAdjust(){if(!S||!S.open)return;const n=normEt(etParts(S.open.inIso));adj={job:S.open.job,date:n.date,time:n.time,outDate:normEt(etParts()).date,outTime:'',reason:'',err:'',busy:false};render();const el=$('adjWhy');if(el)el.focus();const box=$('adjBox');if(box&&box.scrollIntoView)try{box.scrollIntoView({block:'nearest'});}catch(e){}}
+function openAdjust(){if(!S||!S.open)return;const zz=zOf(S.open.job),n=normEt(etParts(S.open.inIso,zz));adj={job:S.open.job,date:n.date,time:n.time,outDate:normEt(etParts(null,zz)).date,outTime:'',reason:'',err:'',busy:false};render();const el=$('adjWhy');if(el)el.focus();const box=$('adjBox');if(box&&box.scrollIntoView)try{box.scrollIntoView({block:'nearest'});}catch(e){}}
 function closeAdjust(){adj=null;render();}
 async function rekeySession(oldIso,newIso){if(!oldIso||!newIso||oldIso===newIso)return;const oldK=code+'|'+oldIso,newK=code+'|'+newIso;
  try{const row=await tx('rooms','readonly',s=>s.get(oldK));if(row&&row.list)await tx('rooms','readwrite',s=>s.put({k:newK,list:row.list}));}catch(e){}
@@ -496,11 +501,11 @@ function adjustBox(){if(!S||!S.open)return '';if(!adj)return `<button type="butt
  const f=adj;
  return `<div id="adjBox" style="margin-top:14px;padding-top:14px;border-top:1px solid var(--line)"><div style="font-weight:800;font-size:16px">Adjust this shift</div>
   <div class="mute" style="font-size:13px;margin:4px 0 12px">Fix the start, or set the time you stopped if you forgot to clock out. Current start: ${esc(S.open.in)}.</div>
-  <label class="mute" for="adjJob" style="font-size:13px;font-weight:600">Job</label><select class="field" id="adjJob" onchange="editAdjust()">${jobOpts(f.job||S.open.job)}</select>
+  <label class="mute" for="adjJob" style="font-size:13px;font-weight:600">Job</label><select class="field" id="adjJob" onchange="render()">${jobOpts(f.job||S.open.job)}</select>
   <label class="mute" for="adjDate" style="font-size:13px;font-weight:600">Date in</label><input class="field" id="adjDate" type="date" value="${esc(f.date||'')}" oninput="editAdjust()">
-  <label class="mute" for="adjTime" style="font-size:13px;font-weight:600">Time in (Eastern)</label><input class="field" id="adjTime" type="time" value="${esc(f.time||'')}" oninput="editAdjust()">
+  <label class="mute" for="adjTime" style="font-size:13px;font-weight:600">Time in (${esc(zAb(f.job||S.open.job))})</label><input class="field" id="adjTime" type="time" value="${esc(f.time||'')}" oninput="editAdjust()">
   <label class="mute" for="adjOutDate" style="font-size:13px;font-weight:600">Date out</label><input class="field" id="adjOutDate" type="date" value="${esc(f.outDate||'')}" oninput="editAdjust()">
-  <label class="mute" for="adjOutTime" style="font-size:13px;font-weight:600">Time out (Eastern) — leave blank if you’re still working</label><input class="field" id="adjOutTime" type="time" value="${esc(f.outTime||'')}" oninput="editAdjust()">
+  <label class="mute" for="adjOutTime" style="font-size:13px;font-weight:600">Time out (${esc(zAb(f.job||S.open.job))}) — leave blank if you’re still working</label><input class="field" id="adjOutTime" type="time" value="${esc(f.outTime||'')}" oninput="editAdjust()">
   <label class="mute" for="adjWhy" style="font-size:13px;font-weight:600">Reason (required)</label><input class="field" id="adjWhy" maxlength="120" placeholder="e.g. forgot to clock in" value="${esc(f.reason||'')}" oninput="editAdjust()">
   ${f.err?`<div id="adjErr" class="err-box" role="alert" style="margin-top:0;margin-bottom:10px">⚠️ ${esc(f.err)}</div>`:''}
   <div class="mute" style="font-size:12px;margin-bottom:10px">Earlier or later start, under 24 hours. With a time out, the shift ends at that time. Hours count in the week of the start. Your manager is notified.</div>
@@ -716,7 +721,7 @@ function dashEvery(){return 60000;}
 function dashClock(iso,breaks){const now=Date.now(),a=new Date(iso).getTime();if(!a)return{elap:0,work:0,long:false};let br=0;(breaks||[]).forEach(b=>{const s=new Date(b.s).getTime();if(!s)return;const e=b.e?new Date(b.e).getTime():now;if(e>s)br+=e-s;});const elap=Math.max(0,now-a);return{elap:elap,work:Math.max(0,elap-br),long:elap>14*3600000};}
 function dashArm(){if(dashPoll)return;dashTickIv=setInterval(dashPulse,1000);dashPoll=setInterval(function(){if(document.hidden||dashBusy||dashDetailBusy||dsF||dsDelBusy)return;dashLoad(true);},dashEvery());}
 function dashPulse(){document.querySelectorAll('[data-live]').forEach(el=>{const iso=el.getAttribute('data-live');if(!iso)return;let breaks=[];try{breaks=JSON.parse(decodeURIComponent(el.getAttribute('data-br')||'%5B%5D'));}catch(e){}const c=dashClock(iso,breaks);el.textContent=fmtT(c.elap);const box=el.parentElement;if(!box)return;const flag=box.querySelector('[data-long]');if(flag)flag.style.display=c.long?'inline-block':'none';const wk=box.querySelector('[data-work]');if(wk){const since=wk.getAttribute('data-since')||'';wk.textContent=(c.work/36e5).toFixed(2)+' h worked'+(since?' · since '+since:'');}});}
-function dashLiveHtml(live){if(!live||!live.on)return'<div class="mute" style="margin-top:6px">Clocked out</div>';const c=dashClock(live.inIso,live.breaks);return`<div class="status" style="margin-top:6px"><span class="pulse"></span><b>${esc(live.job||'On the clock')}</b>${live.onBreak?' <span class="chip" style="background:#3a2a10;color:#fbbf24">On break</span>':''} <span class="flag" data-long style="display:${c.long?'inline-block':'none'}">Open over 14h</span></div><div class="live" data-live="${esc(live.inIso||'')}" data-br="${encodeURIComponent(JSON.stringify(live.breaks||[]))}">${fmtT(c.elap)}</div><div class="mute" data-work data-since="${esc(live.since||'')}">${(c.work/36e5).toFixed(2)} h worked · since ${esc(live.since||'')}</div>`;}
+function dashLiveHtml(live){if(!live||!live.on)return'<div class="mute" style="margin-top:6px">Clocked out</div>';const c=dashClock(live.inIso,live.breaks);return`<div class="status" style="margin-top:6px"><span class="pulse"></span><b>${esc(live.job||'On the clock')}</b>${zChip(live.job)}${live.onBreak?' <span class="chip" style="background:#3a2a10;color:#fbbf24">On break</span>':''} <span class="flag" data-long style="display:${c.long?'inline-block':'none'}">Open over 14h</span></div><div class="live" data-live="${esc(live.inIso||'')}" data-br="${encodeURIComponent(JSON.stringify(live.breaks||[]))}">${fmtT(c.elap)}</div><div class="mute" data-work data-since="${esc(live.since||'')}">${(c.work/36e5).toFixed(2)} h worked · since ${esc(live.since||'')}</div>`;}
 function dashRows(){const people=(dash&&dash.people)||[];return people.filter(p=>{if(dashPerson&&p.name!==dashPerson)return false;if(dashJob){const at=p.live&&p.live.on&&p.live.job===dashJob,worked=(p.shifts||[]).some(s=>s.job===dashJob);if(!at&&!worked)return false;}return true;});}
 function dashJobHours(p){if(!dashJob)return null;return +((p.shifts||[]).filter(s=>s.job===dashJob&&!s.open).reduce((a,s)=>a+Number(s.hours||0),0)).toFixed(2);}
 function dashTotals(rows){return rows.reduce((a,p)=>({hours:a.hours+Number(p.hours||0),regular:a.regular+Number(p.regular||0),overtime:a.overtime+Number(p.overtime||0),pay:a.pay+Number(p.pay||0),perDiem:a.perDiem+Number(p.perDiem||0),receipts:a.receipts+Number(p.receipts||0)}),{hours:0,regular:0,overtime:0,pay:0,perDiem:0,receipts:0});}
@@ -764,21 +769,21 @@ let dsF=null,dsDelBusy=false;
 function dsJobs(cur){const l=((dash&&dash.jobs)||[]).slice();if(cur&&l.indexOf(cur)<0)l.unshift(cur);return l;}
 function dsOpen(op,i){if(dsDelBusy)return;const t=etParts();
  if(op==='add')dsF={op:'add',job:'',date:t.date,inTime:'',outDate:t.date,outTime:'',reason:'',open:false,err:'',busy:false};
- else{const x=((dashDetail&&dashDetail.punches)||[])[i];if(!x||!x.row)return;const a=etParts(x.startIso),b=x.open?{date:t.date,time:''}:etParts(x.endIso);
+ else{const x=((dashDetail&&dashDetail.punches)||[])[i];if(!x||!x.row)return;const zz=zOf(x.job),a=etParts(x.startIso,zz),b=x.open?{date:etParts(null,zz).date,time:''}:etParts(x.endIso,zz);
   dsF={op:'edit',row:x.row,inIso:x.startIso,job:x.job||'',date:a.date,inTime:a.time,outDate:b.date,outTime:b.time,reason:'',open:!!x.open,err:'',busy:false};}
  dashView();const el=$('dsBox');if(el&&el.scrollIntoView)try{el.scrollIntoView({block:'start',behavior:'smooth'});}catch(e){}}
 function dsIn(el){if(dsF&&!dsF.busy)dsF[el.getAttribute('data-ds')]=el.value;}
 function dsFormCard(){const f=dsF;if(!f)return '';const lb=t=>`<div class="mute" style="font-size:13px;margin:2px 0 4px">${t}</div>`,inp=(k,ty,ph)=>`<input class="field" type="${ty}" data-ds="${k}" id="ds_${k}" value="${esc(f[k]||'')}" oninput="dsIn(this)" onchange="dsIn(this)"${ph?` placeholder="${esc(ph)}" maxlength="200"`:''}>`;
  let b=`<div style="margin-bottom:10px"><b>${esc(dashWho)}</b>${f.open?' <span class="chip" style="background:#0f2a1c;color:#86efac;font-size:11px">On the clock</span>':''}</div>`;
- b+=lb('Job')+`<select class="field" data-ds="job" id="ds_job" onchange="dsIn(this)"><option value="">Pick a job</option>${dsJobs(f.job).map(j=>`<option value="${esc(j)}"${f.job===j?' selected':''}>${esc(j)}</option>`).join('')}</select>`;
- b+=lb('Clock-in date')+inp('date','date')+lb('Clock-in time')+inp('inTime','time')+lb('Clock-out date')+inp('outDate','date')+lb(f.open?'Clock-out time (leave blank to keep them on the clock)':'Clock-out time')+inp('outTime','time');
+ b+=lb('Job')+`<select class="field" data-ds="job" id="ds_job" onchange="dsIn(this);dashView()"><option value="">Pick a job</option>${dsJobs(f.job).map(j=>`<option value="${esc(j)}"${f.job===j?' selected':''}>${esc(j)}</option>`).join('')}</select>`;
+ const za=f.job?' ('+esc(zAb(f.job))+')':'';b+=lb('Clock-in date')+inp('date','date')+lb('Clock-in time'+za)+inp('inTime','time')+lb('Clock-out date')+inp('outDate','date')+lb(f.open?'Clock-out time'+za+' (leave blank to keep them on the clock)':'Clock-out time'+za)+inp('outTime','time');
  b+=lb('Note (optional)')+inp('reason','text','e.g. forgot to clock out');
  if(f.err)b+=`<div id="dsErr" style="color:var(--bad);font-weight:600;margin-bottom:10px">⚠️ ${esc(f.err)}</div>`;
- b+=`<div class="mute" style="font-size:12px;margin-bottom:10px">Times are Eastern. Hours, overtime and pay update right away. No emails are sent.</div><div style="display:flex;gap:8px"><button class="big" id="dsGo" style="flex:1;height:50px" onclick="dsSave()" ${f.busy?'disabled':''}>${f.busy?'Saving…':'Save'}</button><button class="big" style="flex:none;width:110px;height:50px;background:#1a2438;color:var(--ink)" onclick="dsF=null;dashView()" ${f.busy?'disabled':''}>Cancel</button></div>`;
+ b+=`<div class="mute" style="font-size:12px;margin-bottom:10px">Times are the school’s local time. Hours, overtime and pay update right away. No emails are sent.</div><div style="display:flex;gap:8px"><button class="big" id="dsGo" style="flex:1;height:50px" onclick="dsSave()" ${f.busy?'disabled':''}>${f.busy?'Saving…':'Save'}</button><button class="big" style="flex:none;width:110px;height:50px;background:#1a2438;color:var(--ink)" onclick="dsF=null;dashView()" ${f.busy?'disabled':''}>Cancel</button></div>`;
  return `<div class="card" id="dsBox" style="margin-top:12px;border:1px solid #3b4590"><h2 style="font-size:17px;margin-bottom:10px">${f.op==='add'?'➕ Add shift':'✏️ Edit shift'}</h2>${b}</div>`;}
 async function dsSave(){if(!dsF||dsF.busy)return;const f=dsF;f.err='';
  if(!f.job)f.err='Pick a job';else if(!f.date||!f.inTime)f.err='Enter the clock-in date and time';else if(!f.open&&!f.outTime)f.err='Enter the clock-out time';
- else if(f.outTime){const a=mgBrIso(f.date,f.inTime),b=mgBrIso(f.outDate||f.date,f.outTime);if(!(b>a))f.err='Clock-out must be after clock-in';else if(b-a>=864e5)f.err='Shift must be under 24 hours';}
+ else if(f.outTime){const a=mgBrIso(f.date,f.inTime,zOf(f.job)),b=mgBrIso(f.outDate||f.date,f.outTime,zOf(f.job));if(!(b>a))f.err='Clock-out must be after clock-in';else if(b-a>=864e5)f.err='Shift must be under 24 hours';}
  if(f.err)return dashView();f.busy=true;dashView();
  try{const r=await call({action:'mgrhours',code,op:f.op,person:dashWho,job:f.job,row:f.row,inIso:f.inIso,date:f.date,inTime:f.inTime,outDate:f.outDate||f.date,outTime:f.outTime||'',reason:f.reason||''},60000);
   if(!r||!r.ok)throw Error((r&&r.error)||'Not saved');dsF=null;toast('Saved ✓');await dashLoad(true);}
@@ -824,24 +829,24 @@ async function pnSend(){pnRead();const title=pn.title.trim(),message=pn.message.
  pn.busy=false;pnRender();}
 // ---------- Manager portal ----------
 let mgDel='',mgAdding='',mg=null,mgErr='',mgBusy=false,mgEmp='',mgF=null,mgFErr='',mgFBusy=false;
-const etParts=iso=>{const d=iso?new Date(iso):new Date(),o={};new Intl.DateTimeFormat('en-CA',{timeZone:'America/New_York',year:'numeric',month:'2-digit',day:'2-digit',hour:'2-digit',minute:'2-digit',hourCycle:'h23'}).formatToParts(d).forEach(x=>o[x.type]=x.value);return {date:o.year+'-'+o.month+'-'+o.day,time:o.hour+':'+o.minute};};
-function mgBrFrom(list){return (list||[]).map(b=>{const s=etParts(b.s),e=b.e?etParts(b.e):{date:'',time:''};return {sDate:s.date,sTime:s.time,eDate:e.date,eTime:e.time,open:!b.e};});}
+const etParts=(iso,tz)=>{const d=iso?new Date(iso):new Date(),o={};new Intl.DateTimeFormat('en-CA',{timeZone:tz||'America/New_York',year:'numeric',month:'2-digit',day:'2-digit',hour:'2-digit',minute:'2-digit',hourCycle:'h23'}).formatToParts(d).forEach(x=>o[x.type]=x.value);return {date:o.year+'-'+o.month+'-'+o.day,time:o.hour+':'+o.minute};};
+function mgBrFrom(list,tz){return (list||[]).map(b=>{const s=etParts(b.s,tz),e=b.e?etParts(b.e,tz):{date:'',time:''};return {sDate:s.date,sTime:s.time,eDate:e.date,eTime:e.time,open:!b.e};});}
 function mgOpen(op,i){const d=mg,t=etParts();mgFErr='';
  if(op==='add')mgF={op,emp:mgEmp||'',job:'',date:t.date,inTime:'',outDate:t.date,outTime:'',reason:'',breaks:[]};
- if(op==='close'){const o=d.onNow[i],a=etParts(o.inIso);mgF={op,row:o.row,inIso:o.inIso,emp:o.code,name:o.name,job:o.job,since:o.since,outDate:a.date,outTime:'',reason:'',breaks:mgBrFrom(o.breaks)};}
- if(op==='edit'){const x=d.shifts[i],a=etParts(x.inIso),b=etParts(x.outIso);mgF={op,row:x.row,inIso:x.inIso,emp:x.code,name:x.name,job:x.job,date:a.date,inTime:a.time,outDate:b.date,outTime:b.time,reason:'',breaks:mgBrFrom(x.breaks)};}
+ if(op==='close'){const o=d.onNow[i],a=etParts(o.inIso,zOf(o.job));mgF={op,row:o.row,inIso:o.inIso,emp:o.code,name:o.name,job:o.job,since:o.since,outDate:a.date,outTime:'',reason:'',breaks:mgBrFrom(o.breaks,zOf(o.job))};}
+ if(op==='edit'){const x=d.shifts[i],a=etParts(x.inIso,zOf(x.job)),b=etParts(x.outIso,zOf(x.job));mgF={op,row:x.row,inIso:x.inIso,emp:x.code,name:x.name,job:x.job,date:a.date,inTime:a.time,outDate:b.date,outTime:b.time,reason:'',breaks:mgBrFrom(x.breaks,zOf(x.job))};}
  mgView();scrollTo(0,0);}
 function mgFv(){if(!mgF)return;document.querySelectorAll('[data-f]').forEach(el=>mgF[el.dataset.f]=el.value);mgReadBr();}
 function mgReadBr(){if(!mgF||!mgF.breaks)return;document.querySelectorAll('[data-brk]').forEach(el=>{const i=+el.getAttribute('data-brk'),k=el.getAttribute('data-bk');if(mgF.breaks[i])mgF.breaks[i][k]=el.value;});}
-function mgBrLive(){mgFv();const el=$('mgHrs');if(!el||!mgF)return;const prev=mgWorkedPreview(mgF);el.innerHTML='Eastern time. Empty list means no breaks.'+(prev==null?'':' Worked hours: <b style="color:var(--ink)">'+prev.toFixed(2)+'</b>');}
+function mgBrLive(){mgFv();const el=$('mgHrs');if(!el||!mgF)return;const prev=mgWorkedPreview(mgF);el.innerHTML='School’s local time. Empty list means no breaks.'+(prev==null?'':' Worked hours: <b style="color:var(--ink)">'+prev.toFixed(2)+'</b>');}
 function mgBrAdd(){mgFv();const f=mgF;mgF.breaks.push({sDate:f.date||f.outDate||etParts().date,sTime:'',eDate:f.outDate||f.date||etParts().date,eTime:'',open:false});mgView();}
 function mgBrDel(i){mgFv();mgF.breaks.splice(i,1);mgView();}
-function mgBrIso(date,time){if(!date||!time)return NaN;const p=etParts();void p;const y=+date.slice(0,4),mo=+date.slice(5,7),d=+date.slice(8,10),hh=+String(time).slice(0,2),mm=+String(time).slice(3,5);
- const utc=Date.UTC(y,mo-1,d,hh,mm);const fmt=new Intl.DateTimeFormat('en-US',{timeZone:'America/New_York',year:'numeric',month:'2-digit',day:'2-digit',hour:'2-digit',minute:'2-digit',hourCycle:'h23'});
+function mgBrIso(date,time,tz){if(!date||!time)return NaN;const p=etParts();void p;const y=+date.slice(0,4),mo=+date.slice(5,7),d=+date.slice(8,10),hh=+String(time).slice(0,2),mm=+String(time).slice(3,5);
+ const utc=Date.UTC(y,mo-1,d,hh,mm);const fmt=new Intl.DateTimeFormat('en-US',{timeZone:tz||'America/New_York',year:'numeric',month:'2-digit',day:'2-digit',hour:'2-digit',minute:'2-digit',hourCycle:'h23'});
  let lo=utc-14*3600000,hi=utc+14*3600000;
  for(let n=0;n<40;n++){const mid=(lo+hi)/2,parts={};fmt.formatToParts(new Date(mid)).forEach(x=>parts[x.type]=x.value);const got=Date.UTC(+parts.year,+parts.month-1,+parts.day,+parts.hour,+parts.minute);if(got===utc)return mid;if(got<utc)lo=mid;else hi=mid;}
  return (lo+hi)/2;}
-function mgWorkedPreview(f){const a=f.op==='close'?new Date(f.inIso).getTime():mgBrIso(f.date,f.inTime),b=mgBrIso(f.outDate,f.outTime);if(!a||!b||b<=a)return null;let br=0;(f.breaks||[]).forEach(x=>{const s=mgBrIso(x.sDate,x.sTime),e=x.open?b:mgBrIso(x.eDate,x.eTime);if(s&&e>s)br+=e-s;});return Math.max(0,(b-a-br)/36e5);}
+function mgWorkedPreview(f){const z=zOf(f.job),a=f.op==='close'?new Date(f.inIso).getTime():mgBrIso(f.date,f.inTime,z),b=mgBrIso(f.outDate,f.outTime,z);if(!a||!b||b<=a)return null;let br=0;(f.breaks||[]).forEach(x=>{const s=mgBrIso(x.sDate,x.sTime,z),e=x.open?b:mgBrIso(x.eDate,x.eTime,z);if(s&&e>s)br+=e-s;});return Math.max(0,(b-a-br)/36e5);}
 async function mgSave(){mgFv();const f=mgF;mgFErr='';
  if(f.op==='add'&&!f.emp)mgFErr='Pick an employee';else if(f.op==='add'&&!f.job)mgFErr='Pick a school';else if((f.op!=='close'&&!f.inTime)||!f.outTime)mgFErr='Enter the times';else if(!f.reason.trim())mgFErr='Enter a reason';
  else{const a=f.op==='close'?new Date(f.inIso):new Date(f.date+'T'+f.inTime),b=new Date(f.outDate+'T'+f.outTime);if(b<=a)mgFErr='Clock-out must be after clock-in';else if(b-a>=864e5)mgFErr='Shift must be under 24 hours';}
@@ -852,16 +857,16 @@ async function mgSave(){mgFv();const f=mgF;mgFErr='';
   if(r&&r.ok){mgF=null;mgFBusy=false;return mgLoad();}mgFErr=(r&&r.error)||'Not saved';}catch(e){mgFErr=e.message;}mgFBusy=false;mgView();}
 function mgForm(){const f=mgF,d=mg,lb=t=>`<div class="mute" style="font-size:13px;margin:2px 0 4px">${t}</div>`,inp=(k,ty)=>`<input class="field" type="${ty}" data-f="${k}" value="${esc(f[k]||'')}">`,
  sel=(k,opts,ph)=>`<select class="field" data-f="${k}"><option value="">${ph}</option>${opts.map(([v,t])=>`<option value="${esc(v)}"${f[k]===v?' selected':''}>${esc(t)}</option>`).join('')}</select>`;
- const title={add:'➕ Add hours',close:'⏹ Set clock-out',edit:'✏️ Edit shift'}[f.op];let b='';
- if(f.op==='add')b+=lb('Employee')+sel('emp',d.totals.map(t=>[t.code,t.name]),'Pick employee')+lb('School / job')+sel('job',(d.jobs||[]).map(j=>[j,j]),'Pick school')+lb('Date')+inp('date','date')+lb('Clock-in')+inp('inTime','time')+lb('Clock-out date')+inp('outDate','date')+lb('Clock-out')+inp('outTime','time');
- else if(f.op==='close')b+=`<div style="margin-bottom:10px"><b>${esc(f.name)}</b><div class="mute" style="font-size:13px">${esc(f.job)} · clocked in ${esc(f.since)}</div></div>`+lb('Clock-out date')+inp('outDate','date')+lb('Clock-out time')+inp('outTime','time');
- else b+=`<div style="margin-bottom:10px"><b>${esc(f.name)}</b> <span class="mute" style="font-size:13px">${esc(f.job)}</span></div>`+lb('Date')+inp('date','date')+lb('Clock-in')+inp('inTime','time')+lb('Clock-out date')+inp('outDate','date')+lb('Clock-out')+inp('outTime','time');
- if(f.op!=='add'){const prev=mgWorkedPreview(f);b+=`<div style="margin:8px 0 4px"><b>Breaks</b><div class="mute" id="mgHrs" style="font-size:12px">Eastern time. Empty list means no breaks.${prev==null?'':' Worked hours: <b style="color:var(--ink)">'+prev.toFixed(2)+'</b>'}</div></div>`;
+ const title={add:'➕ Add hours',close:'⏹ Set clock-out',edit:'✏️ Edit shift'}[f.op];let b='';const mz=f.op==='add'?' (school’s local time)':' ('+esc(zAb(f.job))+')';
+ if(f.op==='add')b+=lb('Employee')+sel('emp',d.totals.map(t=>[t.code,t.name]),'Pick employee')+lb('School / job')+sel('job',(d.jobs||[]).map(j=>[j,j]),'Pick school')+lb('Date')+inp('date','date')+lb('Clock-in'+mz)+inp('inTime','time')+lb('Clock-out date')+inp('outDate','date')+lb('Clock-out'+mz)+inp('outTime','time');
+ else if(f.op==='close')b+=`<div style="margin-bottom:10px"><b>${esc(f.name)}</b><div class="mute" style="font-size:13px">${esc(f.job)} · clocked in ${esc(f.since)}</div></div>`+lb('Clock-out date')+inp('outDate','date')+lb('Clock-out time'+mz)+inp('outTime','time');
+ else b+=`<div style="margin-bottom:10px"><b>${esc(f.name)}</b> <span class="mute" style="font-size:13px">${esc(f.job)}</span></div>`+lb('Date')+inp('date','date')+lb('Clock-in'+mz)+inp('inTime','time')+lb('Clock-out date')+inp('outDate','date')+lb('Clock-out'+mz)+inp('outTime','time');
+ if(f.op!=='add'){const prev=mgWorkedPreview(f);b+=`<div style="margin:8px 0 4px"><b>Breaks</b><div class="mute" id="mgHrs" style="font-size:12px">School’s local time. Empty list means no breaks.${prev==null?'':' Worked hours: <b style="color:var(--ink)">'+prev.toFixed(2)+'</b>'}</div></div>`;
   b+=(f.breaks||[]).map((br,i)=>`<div style="border-top:1px solid #263247;padding-top:8px;margin-top:8px"><div class="row"><span class="mute">Break ${i+1}</span><button type="button" class="chip" style="border:0;color:#f87171" onclick="mgBrDel(${i})">Remove</button></div>${lb('Start date')}<input class="field" type="date" data-brk="${i}" data-bk="sDate" value="${esc(br.sDate||'')}" oninput="mgBrLive()">${lb('Start time')}<input class="field" type="time" data-brk="${i}" data-bk="sTime" value="${esc(br.sTime||'')}" oninput="mgBrLive()">${f.op==='close'?`<label class="mute" style="display:flex;gap:8px;align-items:center;margin-bottom:8px"><input type="checkbox" ${br.open?'checked':''} onchange="mgFv();mgF.breaks[${i}].open=this.checked;mgView()"> Still on break</label>`:''}${br.open?'':lb('End date')+'<input class="field" type="date" data-brk="'+i+'" data-bk="eDate" value="'+esc(br.eDate||'')+'" oninput="mgBrLive()">'+lb('End time')+'<input class="field" type="time" data-brk="'+i+'" data-bk="eTime" value="'+esc(br.eTime||'')+'" oninput="mgBrLive()">'}</div>`).join('');
   b+=`<button type="button" class="chip" style="border:0;margin:8px 0" onclick="mgBrAdd()">Add break</button>`;}
  b+=lb('Reason (required)')+`<input class="field" data-f="reason" maxlength="200" placeholder="e.g. Forgot to clock out" value="${esc(f.reason||'')}">`;
  if(mgFErr)b+=`<div style="color:var(--bad);font-weight:600;margin-bottom:10px">⚠️ ${esc(mgFErr)}</div>`;
- b+=`<div class="mute" style="font-size:12px;margin-bottom:10px">Times are Eastern. Saved as manual, no emails sent.</div><div style="display:flex;gap:8px"><button class="big" style="flex:1;height:50px" onclick="mgSave()" ${mgFBusy?'disabled':''}>${mgFBusy?'Saving…':'Save'}</button><button class="big" style="flex:none;width:110px;height:50px;background:#1a2438;color:var(--ink)" onclick="mgF=null;mgView()">Cancel</button></div>`;
+ b+=`<div class="mute" style="font-size:12px;margin-bottom:10px">Times are the school’s local time. Saved as manual, no emails sent.</div><div style="display:flex;gap:8px"><button class="big" style="flex:1;height:50px" onclick="mgSave()" ${mgFBusy?'disabled':''}>${mgFBusy?'Saving…':'Save'}</button><button class="big" style="flex:none;width:110px;height:50px;background:#1a2438;color:var(--ink)" onclick="mgF=null;mgView()">Cancel</button></div>`;
  return `<div class="card" style="margin-top:12px;border:1px solid #3b4590"><h2 style="font-size:17px;margin-bottom:10px">${title}</h2>${b}</div>`;}
 const money=n=>'$'+Number(n||0).toLocaleString(undefined,{minimumFractionDigits:2,maximumFractionDigits:2});
 const rateTxt=r=>{const n=+r||0;return n.toFixed(2).replace(/\.00$/,'');};
@@ -876,7 +881,7 @@ function mgView(){if(tab==='qb')return qbView();clearInterval(tick);const sec=(t
   h+=alCard((d.totals||[]).map(t=>t.name),d.alerts||[]);
   const schAdd=mgAdding?`<div class="shift" style="align-items:center"><span><span class="spin dk" style="width:16px;height:16px;border-width:2px;vertical-align:-3px"></span> Loading ${esc(mgAdding)}…</span></div>`:`<div style="display:flex;gap:8px;margin:8px 0 4px"><input id="mgSchool" class="field" style="margin:0;flex:1" placeholder="New school name" maxlength="80" autocomplete="off" onkeydown="if(event.key==='Enter'){event.preventDefault();mgAddSchool()}"><button class="btn" style="flex:none" onclick="mgAddSchool()" ${mgDel?'disabled':''}>Add</button></div>`;
   h+=sec(`🏫 Schools <span class="chip">${(d.jobs||[]).length}</span>`,schAdd+(d.jobs||[]).map(j=>row(`<b>${esc(j)}</b>${d.addrs?`<div class="mute" style="font-size:13px">${d.addrs[j]?esc(d.addrs[j]):'No address'}</div><button class="chip" style="border:0;margin-top:4px;color:#60a5fa" data-j="${esc(j)}" onclick="mgAddr(this.dataset.j)" ${addrBusy||mgAdding?'disabled':''}>${addrBusy===j?'Finding…':'📍 '+(d.addrs[j]?'Edit':'Find')+' address'}</button>`:''}${(d.folders&&d.folders[j])?`<button class="chip" style="border:0;margin-top:4px;margin-left:6px;color:#93c5fd" data-j="${esc(j)}" onclick="openSchoolDrive(this.dataset.j)">📁 Drive</button>`:''}<button class="chip" style="border:0;margin-top:4px;margin-left:6px;color:${(d.away&&d.away[j])?'#30B0F8':'#94a3b8'}" data-j="${esc(j)}" data-away="${(d.away&&d.away[j])?'1':'0'}" onclick="mgAway(this)">${(d.away&&d.away[j])?'Per diem $50':'Home base'}</button>`,`<button class="chip" style="border:0;color:#f87171" data-j="${esc(j)}" onclick="mgDelSchool(this.dataset.j)" ${mgDel||mgAdding?'disabled':''}>${mgDel===j?'Removing…':'🗑 Delete'}</button>`)).join('')+'<div class="mute" style="font-size:12px;margin-top:6px">Add puts the school on the clock picker and its Drive folder. Delete only removes it from the list. Its Drive folder, photos and hours stay saved.</div>');
-  const on=d.onNow.filter(f);h+=sec(`🟢 On the clock now <span class="chip">${on.length}</span>`,on.length?on.map(o=>row(`<b>${esc(o.name)}</b>${manualTag(o,1)}${o.onBreak?' <span class="chip" style="background:#3a2a10;color:#fbbf24;font-size:11px">On break</span>':''}<div class="mute" style="font-size:13px">${esc(o.job)} · since ${esc(o.since)}${o.breakMin?' · '+o.breakMin+' min break':''}</div>${manualWhy(o)}${startFrom(o)}`,`<b>${o.hours.toFixed(1)} h</b><div><button class="chip" style="border:0;margin-top:4px;color:#fbbf24" onclick="mgOpen('close',${d.onNow.indexOf(o)})">Set clock-out</button></div>`)).join(''):none('Nobody is clocked in.'));
+  const on=d.onNow.filter(f);h+=sec(`🟢 On the clock now <span class="chip">${on.length}</span>`,on.length?on.map(o=>row(`<b>${esc(o.name)}</b>${manualTag(o,1)}${o.onBreak?' <span class="chip" style="background:#3a2a10;color:#fbbf24;font-size:11px">On break</span>':''}<div class="mute" style="font-size:13px">${esc(o.job)}${zChip(o.job)} · since ${esc(o.since)}${o.breakMin?' · '+o.breakMin+' min break':''}</div>${manualWhy(o)}${startFrom(o)}`,`<b>${o.hours.toFixed(1)} h</b><div><button class="chip" style="border:0;margin-top:4px;color:#fbbf24" onclick="mgOpen('close',${d.onNow.indexOf(o)})">Set clock-out</button></div>`)).join(''):none('Nobody is clocked in.'));
   const wk=(w,t)=>`<b>${w.hours.toFixed(1)} h</b>${w.overtime?` <span style="color:#fbbf24;font-size:12px">+${w.overtime.toFixed(1)} OT</span>`:''}<div class="mute" style="font-size:13px">${money(w.pay)} gross</div><div class="mute" style="font-size:12px;color:#30B0F8">Per diem ${w.perDiemDays||0}d · ${money(w.perDiem||0)}</div>`;
   const tt=d.totals.filter(f);h+=sec('📅 This week <span class="mute" style="font-size:13px;font-weight:500">(week of '+esc(d.thisWeek)+')</span>',tt.map(t=>row(`<b>${esc(t.name)}</b><div class="mute" style="font-size:13px">$${rateTxt(t.rate)}/hr · last wk ${t.lastWeek.hours.toFixed(1)} h · ${money(t.lastWeek.pay)}</div>`,wk(t.thisWeek))).join('')+row('<b>Total this week</b>',`<b>${money(tt.reduce((a,t)=>a+t.thisWeek.pay,0))}</b>`));
   if(d.week){const W=d.week,ws=d.weeks||[W.week],ix=ws.indexOf(W.week),wl=k=>{const a=new Date(k+'T12:00:00'),b=new Date(a.getTime()+6*864e5),o={month:'short',day:'numeric'};return a.toLocaleDateString('en-US',o)+' – '+b.toLocaleDateString('en-US',o);},L=W.list.filter(f);
