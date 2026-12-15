@@ -1,4 +1,4 @@
-// TSShourtracker backend: Google Apps Script bound to a Google Sheet. Code.gs v62.
+// TSShourtracker backend: Google Apps Script bound to a Google Sheet. Code.gs v64.
 // Deploy > New deployment > Web app, Execute as: Me, Access: Anyone. Paste the /exec URL into index.html (API const).
 const TZ='America/New_York';
 // Clock in/out mail always goes here. EMP to/cc must not send anywhere else.
@@ -789,12 +789,42 @@ function confirmHours_(e,p){if(!e||e.master===true)return {error:'Not authorized
  s.getRange(s.getLastRow(),4).setNumberFormat('@').setValue(week);
  return {ok:true,hoursConfirm:{week:week,status:status,note:note,hours:hours}};}
 function alertSheet_(){const ss=SpreadsheetApp.getActive();let s=ss.getSheetByName('Alerts');
- if(!s){s=ss.insertSheet('Alerts');s.appendRow(['code','name','message','created_by','created_at','seen_at']);s.setFrozenRows(1);}return s;}
+ if(!s){s=ss.insertSheet('Alerts');s.appendRow(['code','name','message','created_by','created_at','seen_at','alert_id']);s.setFrozenRows(1);}return s;}
 function alertStamp_(v){return v instanceof Date?Utilities.formatDate(v,TZ,'yyyy-MM-dd HH:mm:ss'):String(v||'');}
-function alertRows_(){const s=SpreadsheetApp.getActive().getSheetByName('Alerts');if(!s||s.getLastRow()<2)return [];
- return s.getRange(2,1,s.getLastRow()-1,6).getValues().map(function(r,i){return {row:i+2,code:pin_(r[0]),name:String(r[1]||''),message:String(r[2]||''),from:String(r[3]||''),created:alertStamp_(r[4]),seen:String(r[5]||'').trim()!==''};}).filter(function(a){return a.message;});}
-function unseenAlerts_(code){return alertRows_().filter(function(a){return a.code===pin_(code)&&!a.seen;}).map(function(a){return {id:a.row,message:a.message,from:a.from,created:a.created};});}
-function recentAlerts_(){const a=alertRows_();return a.slice(Math.max(0,a.length-40)).reverse().map(function(x){return {id:x.row,name:x.name,message:x.message,from:x.from,created:x.created,seen:x.seen};});}
+// v64: read alerts are removed 24 hours after seen_at (cleanup on load, throttled, plus an hourly trigger). Unread alerts stay.
+// Column G alert_id is a stable id so deleting rows never shifts which alert a "Got it" tap marks read.
+const ALERT_KEEP_MS_=24*36e5;
+function alertSeenDate_(v){if(v instanceof Date&&!isNaN(v.getTime()))return v;const t=String(v==null?'':v).trim();if(!t)return null;
+ try{const m=t.match(/^(\d{4}-\d{2}-\d{2})[ T](\d{1,2}:\d{2})(:\d{2})?/);if(m){const hm=m[2].length===4?'0'+m[2]:m[2];const d=Utilities.parseDate(m[1]+' '+hm+(m[3]||':00'),TZ,'yyyy-MM-dd HH:mm:ss');if(d&&!isNaN(d.getTime()))return d;}}catch(e){}
+ return null;}
+function newAlertId_(){return Date.now()*1000+Math.floor(Math.random()*1000);}
+function alertRows_(){const s=SpreadsheetApp.getActive().getSheetByName('Alerts');if(!s||s.getLastRow()<2)return [];const now=Date.now();
+ return s.getRange(2,1,s.getLastRow()-1,7).getValues().map(function(r,i){const seenRaw=String(r[5]==null?'':r[5]).trim(),seenD=alertSeenDate_(r[5]),id=Number(r[6]);
+  return {row:i+2,id:id>1e9?id:i+2,code:pin_(r[0]),name:String(r[1]||''),message:String(r[2]||''),from:String(r[3]||''),created:alertStamp_(r[4]),seen:seenRaw!=='',seenMs:seenD?seenD.getTime():0};})
+  .filter(function(a){return a.message&&!(a.seen&&a.seenMs&&now-a.seenMs>=ALERT_KEEP_MS_);});}
+function unseenAlerts_(code){return alertRows_().filter(function(a){return a.code===pin_(code)&&!a.seen;}).map(function(a){return {id:a.id,message:a.message,from:a.from,created:a.created};});}
+function recentAlerts_(){const a=alertRows_();return a.slice(Math.max(0,a.length-40)).reverse().map(function(x){return {id:x.id,name:x.name,message:x.message,from:x.from,created:x.created,seen:x.seen,seenAt:x.seenMs?fmt(new Date(x.seenMs)):'',clears:x.seenMs?fmt(new Date(x.seenMs+ALERT_KEEP_MS_)):''};});}
+// Deletes Alerts rows read 24+ hours ago. Read rows with no usable seen_at get stamped now (so they clear 24 hours from now). Backfills alert_id. Only touches the Alerts tab.
+function purgeReadAlerts_(){const s=SpreadsheetApp.getActive().getSheetByName('Alerts');if(!s||s.getLastRow()<2)return {deleted:0,stamped:0,ids:0};
+ if(String(s.getRange(1,6).getValue())!=='seen_at')s.getRange(1,6).setValue('seen_at');
+ if(String(s.getRange(1,7).getValue())!=='alert_id')s.getRange(1,7).setValue('alert_id');
+ const v=s.getRange(2,1,s.getLastRow()-1,7).getValues(),now=new Date(),nowTxt=Utilities.formatDate(now,TZ,'yyyy-MM-dd HH:mm:ss'),del=[];let stamped=0,ids=0,nid=newAlertId_();
+ v.forEach(function(r,i){const row=i+2;
+  if(String(r[2]||'').trim()&&!(Number(r[6])>1e9)){s.getRange(row,7).setValue(nid++);ids++;}
+  if(String(r[5]==null?'':r[5]).trim()==='')return;
+  const d=alertSeenDate_(r[5]);if(!d){s.getRange(row,6).setValue(nowTxt);stamped++;return;}
+  if(now.getTime()-d.getTime()>=ALERT_KEEP_MS_)del.push(row);});
+ for(let i=del.length-1;i>=0;i--)s.deleteRow(del[i]);
+ return {deleted:del.length,stamped:stamped,ids:ids};}
+function purgeReadAlertsHourly(){const lock=LockService.getScriptLock();if(!lock.tryLock(30000))return;try{purgeReadAlerts_();}finally{lock.releaseLock();}}
+function ensureAlertTrigger_(){const pr=PropertiesService.getScriptProperties();if(pr.getProperty('ALERT_PURGE_TRIGGER')==='1')return;
+ const has=ScriptApp.getProjectTriggers().some(function(t){return t.getHandlerFunction()==='purgeReadAlertsHourly';});
+ if(!has)ScriptApp.newTrigger('purgeReadAlertsHourly').timeBased().everyHours(1).create();pr.setProperty('ALERT_PURGE_TRIGGER','1');}
+/** Run once from the editor if the hourly alert cleanup trigger is ever missing. */
+function installAlertPurgeTrigger(){PropertiesService.getScriptProperties().deleteProperty('ALERT_PURGE_TRIGGER');ensureAlertTrigger_();}
+// Cleanup on load: at most every 10 minutes, never blocks a request.
+function maybePurgeAlerts_(){try{const c=CacheService.getScriptCache();if(c.get('alertPurge'))return;const lock=LockService.getScriptLock();if(!lock.tryLock(3000))return;
+ try{c.put('alertPurge','1',600);purgeReadAlerts_();try{ensureAlertTrigger_();}catch(x){}}finally{lock.releaseLock();}}catch(e){}}
 function sendAlert_(e,p){if(!canMgr_(e))return {error:'Not authorized'};
  const msg=String(p.message||'').replace(/[\u0000-\u001f]/g,' ').replace(/\s+/g,' ').trim();
  if(!msg)return {error:'Enter a message'};if(msg.length>500)return {error:'Message must be 500 characters or less'};
@@ -804,9 +834,10 @@ function sendAlert_(e,p){if(!canMgr_(e))return {error:'Not authorized'};
   if(hits.length>1)return {error:'More than one employee has that name'};if(hits.length===1)target={code:hits[0],e:EMP[hits[0]]};}
  if(!target)return {error:'Pick an employee'};
  const s=alertSheet_(),created=Utilities.formatDate(new Date(),TZ,'yyyy-MM-dd HH:mm:ss');
- s.appendRow([pinW_(target.code),target.e.name,msg.slice(0,500),e.name,created,'']);
- return {ok:true,alert:{id:s.getLastRow(),name:target.e.name,message:msg.slice(0,500),from:e.name,created:created,seen:false}};}
-function dismissAlert_(e,p){if(!e)return {error:'Not authorized'};const s=SpreadsheetApp.getActive().getSheetByName('Alerts'),row=Number(p.id);
+ const aid=newAlertId_();s.appendRow([pinW_(target.code),target.e.name,msg.slice(0,500),e.name,created,'',aid]);
+ return {ok:true,alert:{id:aid,name:target.e.name,message:msg.slice(0,500),from:e.name,created:created,seen:false}};}
+function dismissAlert_(e,p){if(!e)return {error:'Not authorized'};const s=SpreadsheetApp.getActive().getSheetByName('Alerts'),aid=Number(p.id);let row=aid;
+ if(aid>1e9){const hit=s?alertRows_().find(function(a){return a.id===aid;}):null;row=hit?hit.row:0;}
  if(!s||!(row>=2)||row>s.getLastRow())return {error:'That message was not found'};
  if(pin_(s.getRange(row,1).getValue())!==pin_(p.code))return {error:'Not authorized'};
  if(!String(s.getRange(row,6).getValue()||'').trim())s.getRange(row,6).setValue(Utilities.formatDate(new Date(),TZ,'yyyy-MM-dd HH:mm:ss'));
@@ -832,6 +863,7 @@ function reviewTimeChange_(e,p){if(!canMgr_(e))return {error:'Not authorized'};c
 function out(o){return ContentService.createTextOutput(JSON.stringify(o)).setMimeType(ContentService.MimeType.JSON);}
 function doPost(ev){try{migratePins20261125();}catch(err){return out({error:'PIN update did not finish. Try again.'});}let lock=null;try{
  const p=JSON.parse(ev.postData.contents),e=EMP[p.code];if(!e)return out({error:'Invalid code'});
+ maybePurgeAlerts_();// v64: read alerts clear 24h after they are read
  if(p.action==='dash'||p.action==='dashperson')return out(masterDash_(e,p));// master dashboard: read-only, server-side master check
  if(p.action==='myreceipts')return out(myReceipts_(e,p));// own receipts only; not used by clock in/out
  if(p.action==='confirmhours'){lock=LockService.getScriptLock();lock.waitLock(20000);return out(confirmHours_(e,p));}
