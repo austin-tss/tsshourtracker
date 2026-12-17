@@ -208,6 +208,9 @@ details summary::-webkit-details-marker{display:none}
 .spin.dk{border-color:#334155;border-top-color:var(--brand)}
 .spin.s{width:14px;height:14px;border-width:2px}
 @keyframes r{to{transform:rotate(360deg)}}
+#ngate{position:fixed;inset:0;z-index:5000;background:#011c47;overflow:auto;-webkit-overflow-scrolling:touch}
+#ngate .ngwrap{max-width:440px;margin:0 auto;padding:calc(16px + env(safe-area-inset-top)) 20px calc(20px + env(safe-area-inset-bottom));min-height:100%;display:flex;flex-direction:column;justify-content:center}
+#ngate .ngimg{display:block;width:auto;max-width:100%;margin:0 auto 14px;object-fit:contain}#ngate .ngimg-ask{height:min(44vh,370px)}#ngate .ngimg-ios{height:min(22vh,186px)}#ngate .ngimg-denied{height:min(30vh,255px)}#ngate .ngimg-unsupported{height:min(34vh,290px)}
 </style>
 </head>
 <body>
@@ -227,7 +230,7 @@ details summary::-webkit-details-marker{display:none}
 // TSS Hour Tracker app, v100. Talks to Code.gs v100 (see API.md).
 // Bump APP_V on every release: open pages reload themselves when a newer one is live.
 // ============================================================================
-const APP_V = '100';
+const APP_V = '101';
 const API_MIN = 100; // oldest server this app works with
 const API = 'https://script.google.com/macros/s/AKfycbzhTrysR8UYQyUpWiI-5BbZdNZpAdWzTsMpIB-6aB7m_4324AiYSoy4FlCKtVc1hqo9GA/exec';
 const PUSH_API = 'https://tss-push.vnxt.app';
@@ -432,6 +435,7 @@ document.addEventListener('keydown', e => {
 // ---------------------------------------------------------------------------
 let view = 'clock', tick = null;
 function render() {
+  ngCheck();
   clearInterval(tick); tick = null;
   stopRoomPoll();
   document.body.classList.toggle('wide', view === 'master');
@@ -2161,6 +2165,103 @@ async function pushOn() {
     await pushSend(sub); pushBusy = false; pushPaint(); toast('Notifications on');
   } catch (e) { pushBusy = false; pushPaint(); toast((e && e.message) || 'Could not turn on notifications.', 1); }
 }
+// ===== v101: required notifications screen (after login). Hard block: no skip or continue. =====
+// ONE SWITCH: NOTIF_GATE_MODE. 'off' = nobody. 'pilot' = only the names in NOTIF_GATE_PILOT (test mode: shown on every login, dismissed for that session after Turn on notifications). 'all' = every employee.
+// The Master login is never blocked. To turn it on for everyone: set NOTIF_GATE_MODE = 'all', bump APP_V, push.
+const NOTIF_GATE_MODE = 'pilot';
+const NOTIF_GATE_PILOT = ['Taylor'];
+function ngMode(){ if (S && S.notifGate) return S.notifGate; if (!S || S.master) return ''; if (NOTIF_GATE_MODE === 'all') return 'all'; if (NOTIF_GATE_MODE === 'pilot' && NOTIF_GATE_PILOT.indexOf(String(S.name||'').trim()) >= 0) return 'test'; return ''; }
+const NG_AND=false;
+let ngState='',ngBusy=false,ngTestDone=false,ngSeq=0,ngMsg='',ngTimer=null;
+function ngIOSVer(){const m=navigator.userAgent.match(/OS (\d+)[._](\d+)/);return m?[+m[1],+m[2]]:null;}
+function ngIOSOld(){if(!pushIOS())return false;const v=ngIOSVer();return !!v&&(v[0]<16||(v[0]===16&&v[1]<4));}
+function ngAndroid(){return /Android/i.test(navigator.userAgent);}
+async function ngDetect(){
+ if(!S||S.master||!ngMode())return 'skip';
+ if(ngTestDone)return 'skip';
+ if(ngIOSOld())return 'unsupported';
+ if(pushIOS()&&!pushStandalone())return 'ios';
+ if(!pushOk())return 'unsupported';
+ if(Notification.permission==='denied')return 'denied';
+ if(Notification.permission==='granted'){
+  try{const reg=await Promise.race([navigator.serviceWorker.getRegistration(),new Promise(r=>setTimeout(()=>r(null),8000))]);
+   const sub=reg&&await reg.pushManager.getSubscription();
+   if(sub){if(pushSynced!==code)pushSend(sub).catch(()=>{});return ngMode()==='test'?'ask':'on';}}catch(e){}
+  return 'ask';}
+ return 'ask';}
+async function ngCheck(){const my=++ngSeq;const st=await ngDetect();if(my!==ngSeq)return;ngShow(st);}
+function ngShow(st){
+ ngState=st;
+ let el=$('ngate');
+ if(st==='skip'||st==='on'||!S){if(el)el.remove();document.body.style.overflow='';clearInterval(ngTimer);ngTimer=null;return;}
+ if(!el){el=document.createElement('div');el.id='ngate';el.setAttribute('role','dialog');el.setAttribute('aria-modal','true');document.body.appendChild(el);}
+ document.body.style.overflow='hidden';
+ const keep=el.dataset.st===st&&ngBusy;if(!keep)el.innerHTML=ngHtml(st);
+ el.dataset.st=st;
+ // iPhone "Add to Home Screen": re-check quietly in case they come back installed
+ if(st==='ios'&&!ngTimer)ngTimer=setInterval(()=>{if(!document.hidden)ngCheck();},4000);
+ if(st!=='ios'&&ngTimer){clearInterval(ngTimer);ngTimer=null;}
+}
+const NG_BELL='<svg viewBox="0 0 24 24" width="44" height="44" fill="none" stroke="#fff" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M18 8a6 6 0 0 0-12 0c0 7-3 9-3 9h18s-3-2-3-9"/><path d="M13.7 21a2 2 0 0 1-3.4 0"/></svg>';
+const NG_SHARE='<svg viewBox="0 0 24 24" width="26" height="26" fill="none" stroke="#30B0F8" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><path d="M12 3v12"/><path d="M8 7l4-4 4 4"/><path d="M5 12v8a1 1 0 0 0 1 1h12a1 1 0 0 0 1-1v-8"/></svg>';
+const NG_IMG='notif-gate.jpg';// v88: picture at the top of every gate screen. To swap it, replace this file (same name) or change this path.
+function ngTop(icon,color,st){return '<img class="ngimg ngimg-'+(st||'ask')+'" src="'+NG_IMG+'" alt="Turn on notifications">';}
+function ngTopOld(icon,color){return '<div style="width:88px;height:88px;border-radius:26px;margin:0 auto 18px;display:grid;place-items:center;background:'+(color||'linear-gradient(135deg,var(--brand),var(--brand2))')+';box-shadow:0 14px 34px -10px rgba(59,130,246,.7)">'+icon+'</div>';}
+function ngFoot(){return '<div class="mute" style="text-align:center;font-size:12px;margin-top:18px">Notifications are required to use TSS Hour Tracker.</div><button class="link" style="display:block;margin:6px auto 0;color:#64748b;font-size:13px" onclick="location.reload()">Log out</button>';}
+function ngStep(n,icon,title,sub){return '<div style="display:flex;align-items:center;gap:14px;padding:12px 14px;border-radius:16px;background:#16213a;border:1px solid #263247;margin-bottom:10px;text-align:left"><div style="flex:none;width:34px;height:34px;border-radius:50%;background:linear-gradient(135deg,var(--brand),var(--brand2));color:#fff;font-weight:800;display:grid;place-items:center">'+n+'</div><div style="flex:none;width:44px;height:44px;border-radius:12px;background:#0b1220;display:grid;place-items:center">'+icon+'</div><div><div style="font-weight:700;font-size:16px">'+title+'</div><div class="mute" style="font-size:13px">'+sub+'</div></div></div>';}
+function ngHtml(st){
+ const first=S&&S.name?esc(S.name.split(' ')[0]):'';
+ let b='';
+ if(st==='ios'){
+  const plus='<svg viewBox="0 0 24 24" width="24" height="24" fill="none" stroke="#e5e7eb" stroke-width="2.2" stroke-linecap="round"><rect x="3.5" y="3.5" width="17" height="17" rx="4"/><path d="M12 8v8M8 12h8"/></svg>';
+  const app='<img src="apple-touch-icon.png" alt="" style="width:34px;height:34px;border-radius:9px">';
+  b=ngTop(0,0,'ios')+'<h2 style="font-size:24px;text-align:center;margin-bottom:6px">Add TSS to your Home Screen</h2>'
+   +'<div class="mute" style="text-align:center;margin-bottom:18px">'+(first?'Hi '+first+'. ':'')+'On iPhone, notifications only work when you open TSS from its Home Screen icon. It takes a few seconds:</div>'
+   +ngStep(1,NG_SHARE,'Tap the Share button','The square with an arrow, at the bottom of Safari.')
+   +ngStep(2,plus,'Tap “Add to Home Screen”','Scroll down the list if you don’t see it, then tap Add.')
+   +ngStep(3,app,'Open TSS from the new icon','Log in again from your Home Screen, then turn on notifications.')
+   +'<div style="margin-top:14px;padding:12px 14px;border-radius:14px;background:#0f1d33;border:1px dashed #3b4590;color:#93c5fd;font-size:13px;text-align:center">Already added it? Open TSS from the icon on your Home Screen.</div>';
+ } else if(st==='denied'){
+  const gear='<svg viewBox="0 0 24 24" width="44" height="44" fill="none" stroke="#fff" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="3"/><path d="M19.4 15a1.7 1.7 0 0 0 .3 1.8l.1.1a2 2 0 1 1-2.8 2.8l-.1-.1a1.7 1.7 0 0 0-1.8-.3 1.7 1.7 0 0 0-1 1.5V21a2 2 0 1 1-4 0v-.1a1.7 1.7 0 0 0-1.1-1.5 1.7 1.7 0 0 0-1.8.3l-.1.1a2 2 0 1 1-2.8-2.8l.1-.1a1.7 1.7 0 0 0 .3-1.8 1.7 1.7 0 0 0-1.5-1H3a2 2 0 1 1 0-4h.1a1.7 1.7 0 0 0 1.5-1.1 1.7 1.7 0 0 0-.3-1.8l-.1-.1a2 2 0 1 1 2.8-2.8l.1.1a1.7 1.7 0 0 0 1.8.3H9a1.7 1.7 0 0 0 1-1.5V3a2 2 0 1 1 4 0v.1a1.7 1.7 0 0 0 1 1.5 1.7 1.7 0 0 0 1.8-.3l.1-.1a2 2 0 1 1 2.8 2.8l-.1.1a1.7 1.7 0 0 0-.3 1.8V9a1.7 1.7 0 0 0 1.5 1H21a2 2 0 1 1 0 4h-.1a1.7 1.7 0 0 0-1.5 1z"/></svg>';
+  const ios=!NG_AND&&(pushIOS()||!ngAndroid());
+  b=ngTop(0,0,'denied')+'<h2 style="font-size:24px;text-align:center;margin-bottom:6px">Notifications are turned off</h2>'
+   +'<div class="mute" style="text-align:center;margin-bottom:18px">TSS isn’t allowed to send you notifications. Turn them back on like this:</div>'
+   +(ios?'<div class="card" style="text-align:left;padding:16px"><div style="font-weight:800;margin-bottom:8px">📱 iPhone</div>'
+     +'<div style="font-size:16px;line-height:1.9">1. Open the <b>Settings</b> app<br>2. Tap <b>Notifications</b><br>3. Tap <b>TSS Hours</b><br>4. Turn on <b>Allow Notifications</b><br>5. Come back here and tap <b>Check again</b></div></div>'
+    :'<div class="card" style="text-align:left;padding:16px"><div style="font-weight:800;margin-bottom:8px">🤖 Android</div>'
+     +'<div style="font-size:16px;line-height:1.9">1. Open <b>Chrome</b> and tap <b>⋮</b><br>2. Tap <b>Settings</b>, then <b>Site settings</b><br>3. Tap <b>Notifications</b> and find <b>TSS</b><br>4. Choose <b>Allow</b><br>5. Come back here and tap <b>Check again</b></div>'
+     +'<div class="mute" style="font-size:13px;margin-top:-4px">Or: press and hold the TSS icon › App info › Notifications › Allow.</div></div>')
+   +(ngMsg?'<div class="err-box" style="margin-bottom:12px">'+esc(ngMsg)+'</div>':'')
+   +'<button class="big" style="height:64px;font-size:19px;background:linear-gradient(135deg,var(--brand),var(--brand2));margin-top:6px" onclick="ngAgain()">'+(ngBusy?'<span class="spin"></span>':'Check again')+'</button>';
+ } else if(st==='unsupported'){
+  b=ngTop(0,0,'unsupported')+'<h2 style="font-size:24px;text-align:center;margin-bottom:6px">Notifications aren’t available</h2>'
+   +'<div class="mute" style="text-align:center;margin-bottom:14px">This phone or browser can’t get TSS notifications, so the app is locked until they can. To fix it:</div>'
+   +'<div class="card" style="text-align:left;padding:16px"><div style="font-size:16px;line-height:1.7">📱 <b>iPhone:</b> update iOS (Settings › General › Software Update), then open TSS from its Home Screen icon.<br>🤖 <b>Android:</b> open TSS in <b>Chrome</b> and update Chrome.</div></div>'
+   +'<div style="padding:12px 14px;border-radius:14px;background:#0f1d33;border:1px dashed #3b4590;color:#93c5fd;font-size:14px;text-align:center;margin-bottom:12px">Still not working? Contact Taylor.</div>'
+   +'<button class="big" style="height:60px;font-size:19px;background:linear-gradient(135deg,var(--brand),var(--brand2))" onclick="ngAgain()">'+(ngBusy?'<span class="spin"></span>':'Check again')+'</button>';
+ } else {
+  b=ngTop(0,0,'ask')+'<h2 style="font-size:24px;text-align:center;margin-bottom:6px">Turn on notifications</h2>'
+   +'<div class="mute" style="text-align:center;margin-bottom:22px">'+(first?'Hi '+first+'. ':'')+'TSS uses notifications for hours reminders and alerts from your manager. Please turn them on to continue.</div>'
+   +(ngMsg?'<div class="err-box" style="margin-bottom:12px;text-align:center">'+esc(ngMsg)+'</div>':'')
+   +'<button class="big" id="ngbtn" style="height:68px;font-size:20px;background:linear-gradient(135deg,var(--brand),var(--brand2))" onclick="ngTurnOn()" '+(ngBusy?'disabled':'')+'>'+(ngBusy?'<span class="spin"></span>':'🔔 Turn on notifications')+'</button>'
+   +'<div class="mute" style="text-align:center;font-size:13px;margin-top:12px">When your phone asks, tap <b style="color:#e5e7eb">Allow</b>.</div>';
+ }
+ return '<div class="ngwrap">'+b+ngFoot()+'</div>';
+}
+async function ngTurnOn(){if(ngBusy)return;ngBusy=true;ngMsg='';ngShow('ask');
+ try{const perm=await Notification.requestPermission();
+  if(perm!=='granted'){ngBusy=false;if(perm==='denied'){ngShow('denied');return;}ngMsg='Notifications were not turned on. Tap the button and choose Allow.';ngShow('ask');return;}
+  const reg=await pushReg();let sub=await reg.pushManager.getSubscription();
+  if(!sub){const k=await (await fetch(PUSH_API+'/vapid-public')).json();sub=await reg.pushManager.subscribe({userVisibleOnly:true,applicationServerKey:pushKey(k.key)});}
+  await pushSend(sub);ngBusy=false;if(ngMode()==='test')ngTestDone=true;ngShow('on');toast('Notifications on');pushPaint();}
+ catch(e){ngBusy=false;ngMsg=(e&&e.message)||'Could not turn on notifications. Try again.';await ngCheck();}}
+async function ngAgain(){if(ngBusy)return;ngBusy=true;ngMsg='';ngShow('denied');
+ await new Promise(r=>setTimeout(r,400));
+ const st=await ngDetect();ngBusy=false;
+ if(st==='denied'){ngMsg='Notifications are still off. Check the steps and try again.';ngShow('denied');return;}
+ ngShow(st);}
+document.addEventListener('visibilitychange',()=>{if(!document.hidden&&S&&ngState&&ngState!=='skip')ngCheck();});
+addEventListener('pageshow',()=>{if(S&&ngState&&ngState!=='skip')ngCheck();});
 if ('serviceWorker' in navigator) {
   navigator.serviceWorker.register('sw.js').catch(() => {});
   navigator.serviceWorker.addEventListener('message', ev => {
